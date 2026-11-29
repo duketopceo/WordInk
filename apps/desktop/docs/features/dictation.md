@@ -1672,14 +1672,24 @@ differently from a paste. Remove the typing path once Chrome 157 is the floor.
 **Windows paste (issue 477):** Windows puts the transcript on the clipboard,
 waits for Shift, Alt, and Win to come up, sends Ctrl+V, and restores the
 previous clipboard 500 ms later unless a newer paste or another app changed it.
-Labs › Terminal paste (`paste_with_shift`, off by default; on Linux it is a
-General › Advanced row) sends Ctrl+Shift+V instead, for apps that ignore
-a synthetic Ctrl+V (the herdr desktop app); a Labs › Terminal paste shortcut
-capture overrides it per paste, and Paste last dictation does not. Shift goes
+The Terminal paste setting (`terminal_paste`: `auto` / `always` / `never`,
+auto by default; Labs on Windows, a General › Advanced row on Linux) sends
+Ctrl+Shift+V instead, for apps that ignore a synthetic Ctrl+V. Auto asks for
+the focused window on both OSes — Wayland's foreign-toplevel app ID or the
+X11 class on Linux, the foreground process stem on Windows — and shifts only
+for a terminal (`is_terminal` in
+[terminal_paste.rs](../../src/terminal_paste.rs)). An app that needs
+Ctrl+Shift+V without being a terminal emulator (the herdr desktop app) is
+named in `terminal_paste_overrides`
+(`hex settings set terminal_paste_overrides '{"herdr-app":"always"}'`), a map
+from lowercased app ID, class part, or stem to `always`/`auto`/`never` that
+outranks the global setting for that window. The Labs › Terminal paste
+shortcut capture overrides everything per paste, and Paste last dictation
+does not. The Java games guardrail (`javaw`/`java` → Ctrl+V) still applies
+unless an override names the stem. Shift goes
 down after Ctrl and up
 before it; a Ctrl the user still holds is never pressed or released by Hex. A
 saved change applies to the next paste without restarting the listener.
-Java games (`javaw`/`java`) still take plain Ctrl+V, override or not.
 Source: `control_chord` in [windows/paste.rs](../../src/windows/paste.rs).
 Check: `paste_chords_press_shift_inside_control_and_leave_a_held_control_alone`
 (the synthesized key sequence only; no paste into a real Windows app).

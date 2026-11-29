@@ -2010,6 +2010,37 @@ mod tests {
         assert_eq!(settings.runtime_hotkeys().typed_text, None);
     }
 
+    /// `terminal_paste_overrides` round-trips as a per-application map, is
+    /// left out of the file while empty, and folds mixed-case keys down at
+    /// load.
+    #[test]
+    fn terminal_paste_overrides_round_trip_and_normalize() {
+        let mut settings: AppSettings = serde_json::from_str(
+            r#"{"terminal_paste_overrides":{"Herdr-App":"always","firefox":"never"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            settings.terminal_paste_overrides.get("Herdr-App"),
+            Some(&TerminalPaste::Always)
+        );
+        settings.normalize_terminal_paste_overrides();
+        assert_eq!(
+            settings.terminal_paste_overrides,
+            BTreeMap::from([
+                ("herdr-app".to_owned(), TerminalPaste::Always),
+                ("firefox".to_owned(), TerminalPaste::Never),
+            ])
+        );
+        let json = serde_json::to_string(&settings).unwrap();
+        assert!(json.contains("\"herdr-app\":\"always\""), "{json}");
+        assert_eq!(
+            serde_json::to_string(&AppSettings::default())
+                .unwrap()
+                .contains("terminal_paste_overrides"),
+            false
+        );
+    }
+
     /// Labs › Terminal paste shortcut: its binding takes effect only on
     /// Windows and Linux with its toggle on, never sharing a key with
     /// another shortcut, and off it stays saved but inactive.

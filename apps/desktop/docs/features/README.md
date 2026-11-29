@@ -947,8 +947,11 @@ General                                  // settings
 │   └── Off -> System default follows a Bluetooth default too; re-resolves once idle
 ├── Labs > Share dictation shortcut with other apps (Windows, off)
 │   └── On -> the hook passes the shortcut's key-down/up on instead of consuming it
-├── Terminal paste (Advanced on Linux, Labs on Windows; off)
-│   └── On -> paste sends Ctrl+Shift+V instead of Ctrl+V; applies to the next paste
+├── Terminal paste (Advanced on Linux, Labs on Windows; auto)
+│   └── auto -> Ctrl+Shift+V only into a focused terminal (Wayland app ID or
+│       X11 class; Windows foreground stem); always -> every paste; never -> Ctrl+V
+│       └── terminal_paste_overrides {"app-id": "always"|"auto"|"never"}
+│           outranks it per window, for apps that need Shift but aren't terminals
 ├── Labs > Terminal paste shortcut (Windows, Linux; off)
 │   └── On -> General shows its recorder; a capture it starts pastes with
 │       Ctrl+Shift+V whatever Terminal paste says
