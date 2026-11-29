@@ -469,7 +469,7 @@ impl LinuxPaster {
             false,
             &overrides,
             crate::terminal_paste::load(&self.paste_with_shift),
-            || crate::linux::context::focused_app_id(),
+            crate::linux::context::focused_app_id,
         )
     }
 
@@ -572,7 +572,7 @@ impl LinuxPaster {
                 shift,
                 &overrides,
                 crate::terminal_paste::load(&self.paste_with_shift),
-                || crate::linux::context::focused_app_id(),
+                crate::linux::context::focused_app_id,
             )
         };
         match &mut self.backend {
