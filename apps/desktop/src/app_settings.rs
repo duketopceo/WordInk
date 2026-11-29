@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 #[cfg(test)]
@@ -366,6 +367,12 @@ pub struct AppSettings {
     /// When the paste shortcut is Ctrl-Shift-V, for terminals (Linux and
     /// Windows): in terminals only (Auto), everywhere, or nowhere.
     pub terminal_paste: TerminalPaste,
+    /// Per-application `terminal_paste` overrides, keyed by the lowercased
+    /// Wayland app ID, any X11 `WM_CLASS` part, or the Windows executable
+    /// stem. An entry outranks `terminal_paste` for that window; the
+    /// terminal-paste shortcut still shifts regardless.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub terminal_paste_overrides: BTreeMap<String, TerminalPaste>,
     /// The `paste_with_shift` of settings from before `terminal_paste`.
     /// Read once: `true` becomes `TerminalPaste::Always`, and it is never
     /// written back.
@@ -506,6 +513,7 @@ impl Default for AppSettings {
             screenshots: ScreenshotSettings::default(),
             enable_on_launch: true,
             terminal_paste: TerminalPaste::Auto,
+            terminal_paste_overrides: BTreeMap::new(),
             paste_with_shift: false,
             gnome_keyboard_shortcuts: false,
             share_dictation_shortcut: false,
@@ -932,6 +940,23 @@ impl AppSettings {
             self.terminal_paste = TerminalPaste::Always;
         }
         self.paste_with_shift = false;
+    }
+
+    /// Override keys match the lowercased focused-window ID; a file that
+    /// stored them mixed-case is folded down at load.
+    fn normalize_terminal_paste_overrides(&mut self) {
+        if self
+            .terminal_paste_overrides
+            .keys()
+            .all(|key| key.chars().all(|c| !c.is_uppercase()))
+        {
+            return;
+        }
+        self.terminal_paste_overrides = self
+            .terminal_paste_overrides
+            .iter()
+            .map(|(app, mode)| (app.to_lowercase(), *mode))
+            .collect();
     }
 
     fn migrate_legacy_replacements(&mut self) {

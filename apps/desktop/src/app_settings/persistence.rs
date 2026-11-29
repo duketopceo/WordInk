@@ -170,6 +170,7 @@ impl AppSettings {
         settings.clear_record_shortcut_sharing_capture();
         settings.migrate_legacy_replacements();
         settings.migrate_legacy_terminal_paste();
+        settings.normalize_terminal_paste_overrides();
         settings.normalize_mode_application_names();
         settings.migrate_disabled_transcription_model();
         for hints in &hints {

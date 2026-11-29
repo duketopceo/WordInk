@@ -1,7 +1,7 @@
 use std::mem::size_of;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU8;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -37,12 +37,6 @@ const PLAIN_PASTE_STEMS: &[&str] = &["javaw", "java"];
 
 fn paste_with_shift_into(stem: Option<&str>, terminal_paste: bool) -> bool {
     terminal_paste && !stem.is_some_and(|stem| PLAIN_PASTE_STEMS.contains(&stem))
-}
-
-/// A paste with Ctrl+Shift+V when this capture asks for it (Labs › Terminal
-/// paste shortcut) or the saved Terminal paste setting is on.
-fn shift_paste(for_this_capture: bool, terminal_paste: bool) -> bool {
-    for_this_capture || terminal_paste
 }
 
 enum ClipboardSnapshot {
@@ -98,6 +92,8 @@ pub struct WindowsPaster {
     /// Terminal paste: send Ctrl+Shift+V instead of Ctrl+V. Shared so a
     /// settings change applies to the next paste without a new paster.
     paste_with_shift: Arc<AtomicU8>,
+    /// Per-application terminal-paste overrides, live like `paste_with_shift`.
+    overrides: crate::terminal_paste::SharedOverrides,
 }
 
 #[derive(Default)]
@@ -133,12 +129,16 @@ impl ClipboardRestore {
 }
 
 impl WindowsPaster {
-    pub fn new(paste_with_shift: Arc<AtomicU8>) -> Result<Self> {
+    pub fn new(
+        paste_with_shift: Arc<AtomicU8>,
+        overrides: crate::terminal_paste::SharedOverrides,
+    ) -> Result<Self> {
         Ok(Self {
             clipboard: arboard::Clipboard::new()
                 .wrap_err("could not open the Windows clipboard")?,
             clipboard_restore: Arc::new(Mutex::new(ClipboardRestore::default())),
             paste_with_shift,
+            overrides,
         })
     }
 
@@ -209,13 +209,24 @@ impl WindowsPaster {
             thread::sleep(REMOTE_DESKTOP_PASTE_DELAY);
         }
         let setting = crate::terminal_paste::load(&self.paste_with_shift);
-        let shift = paste_with_shift_into(
-            stem.as_deref(),
-            shift_paste(
-                shift,
-                crate::terminal_paste::paste_with_shift(setting, || stem.clone()),
-            ),
-        );
+        let shift = {
+            let overrides = self
+                .overrides
+                .read()
+                .unwrap_or_else(PoisonError::into_inner);
+            let wants_shift =
+                crate::terminal_paste::decide(shift, &overrides, setting, || stem.clone());
+            // The compiled plain-paste guardrail still wins unless the user
+            // named this stem in an override themselves.
+            if stem
+                .as_deref()
+                .is_some_and(|stem| overrides.contains_key(&stem.to_lowercase()))
+            {
+                wants_shift
+            } else {
+                paste_with_shift_into(stem.as_deref(), wants_shift)
+            }
+        };
         if let Err(error) = send_paste_shortcut(shift) {
             if let Some(generation) = generation {
                 restore_clipboard_generation(&self.clipboard_restore, generation);
@@ -446,14 +457,6 @@ mod tests {
         assert!(!paste_with_shift_into(Some("javaw"), true));
         assert!(!paste_with_shift_into(Some("java"), true));
         assert!(!paste_with_shift_into(Some("notepad"), false));
-    }
-
-    #[test]
-    fn a_terminal_paste_capture_overrides_the_saved_setting() {
-        assert!(shift_paste(true, false));
-        assert!(shift_paste(false, true));
-        assert!(shift_paste(true, true));
-        assert!(!shift_paste(false, false));
     }
 
     /// US-layout scan codes for the chord's keys.

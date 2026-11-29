@@ -3458,13 +3458,19 @@ fn with_linux_paster(
     static PASTER: Mutex<Option<crate::linux::paste::LinuxPaster>> = Mutex::new(None);
     let mut paster = PASTER.lock().unwrap_or_else(|error| error.into_inner());
     if paster.is_none() {
-        let terminal_paste = crate::app_settings::AppSettings::load()
-            .map(|settings| settings.terminal_paste)
+        let (terminal_paste, overrides) = crate::app_settings::AppSettings::load()
+            .map(|settings| {
+                (
+                    settings.terminal_paste,
+                    settings.terminal_paste_overrides,
+                )
+            })
             .unwrap_or_default();
         *paster = Some(
             crate::linux::paste::LinuxPaster::new(
                 Arc::default(),
                 crate::terminal_paste::share(terminal_paste),
+                crate::terminal_paste::share_overrides(overrides),
                 Default::default(),
             )
             .map_err(|error| anyhow::anyhow!("{error:#}"))?,

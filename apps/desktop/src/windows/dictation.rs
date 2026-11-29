@@ -122,6 +122,9 @@ pub struct WindowsDictationConfig {
     pub fallback_to_default_device: bool,
     /// Terminal paste: Ctrl+Shift+V instead of Ctrl+V when appropriate.
     pub terminal_paste: crate::app_settings::TerminalPaste,
+    /// Per-application terminal-paste overrides.
+    pub terminal_paste_overrides:
+        std::collections::BTreeMap<String, crate::app_settings::TerminalPaste>,
     /// Where the listener reports a model change that failed to load.
     pub swap_failures: Option<mpsc::Sender<crate::transcription::local_transcriber::SwapFailed>>,
     /// What the tray asks of the listener.
@@ -188,6 +191,7 @@ impl WindowsDictationConfig {
             transformations: Arc::new(crate::personal_commands::TransformationClient::default()),
             fallback_to_default_device: true,
             terminal_paste: settings.terminal_paste,
+            terminal_paste_overrides: settings.terminal_paste_overrides.clone(),
             swap_failures: None,
             commands: None,
             dictations: DictationQueue::default(),
@@ -228,6 +232,7 @@ pub fn run(
         transformations,
         fallback_to_default_device,
         terminal_paste,
+        terminal_paste_overrides,
         swap_failures,
         commands,
         dictations,
@@ -235,6 +240,7 @@ pub fn run(
     } = config;
     // Read by the output worker at each paste, so a change applies in place.
     let paste_with_shift = crate::terminal_paste::share(terminal_paste);
+    let paste_overrides = crate::terminal_paste::share_overrides(terminal_paste_overrides);
     let _indicator_guard = IndicatorGuard(indicator.clone());
     let _woken = Woken::register();
     crate::feedback::set_enabled(feedback_volume > 0);
@@ -305,10 +311,12 @@ pub fn run(
     let (jobs, job_receiver) = mpsc::sync_channel::<OutputJob>(2);
     let (result_sender, results) = mpsc::channel();
     let worker_paste_with_shift = paste_with_shift.clone();
+    let worker_paste_overrides = paste_overrides.clone();
     let worker = thread::Builder::new()
         .name("windows-dictation-output".into())
         .spawn(move || {
-            let mut paster = WindowsPaster::new(worker_paste_with_shift);
+            let mut paster =
+                WindowsPaster::new(worker_paste_with_shift, worker_paste_overrides);
             while let Ok(job) = job_receiver.recv() {
                 let result = match job {
                     OutputJob::Dictation(job) => process_dictation_job(
@@ -369,6 +377,10 @@ pub fn run(
         {
             let next_config = WindowsDictationConfig::from_settings(&next);
             crate::terminal_paste::store(&paste_with_shift, next_config.terminal_paste);
+            crate::terminal_paste::store_overrides(
+                &paste_overrides,
+                next_config.terminal_paste_overrides.clone(),
+            );
             let next_shortcuts = Shortcuts::from_config(&next_config);
             if next_shortcuts != shortcuts {
                 // The old hook goes first; one keyboard hook runs at a time.

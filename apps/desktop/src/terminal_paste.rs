@@ -1,7 +1,9 @@
 //! Which paste shortcut to send: Ctrl+V, or Ctrl+Shift+V for terminals
 //! (Linux and Windows; macOS terminals take Cmd+V).
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use crate::app_settings::TerminalPaste;
 
@@ -84,6 +86,55 @@ pub(crate) fn paste_with_shift(
         TerminalPaste::Always => true,
         TerminalPaste::Never => false,
         TerminalPaste::Auto => focused_app().is_some_and(|app| is_terminal(&app)),
+    }
+}
+
+/// Per-application `terminal_paste` overrides, shared live between settings
+/// and the paster.
+pub(crate) type SharedOverrides = Arc<RwLock<BTreeMap<String, TerminalPaste>>>;
+
+/// `terminal_paste_overrides` in an RwLock, shared live between the window
+/// and the paster like `share`'s atomic.
+pub(crate) fn share_overrides(overrides: BTreeMap<String, TerminalPaste>) -> SharedOverrides {
+    Arc::new(RwLock::new(overrides))
+}
+
+pub(crate) fn store_overrides(
+    shared: &SharedOverrides,
+    overrides: BTreeMap<String, TerminalPaste>,
+) {
+    *shared.write().unwrap_or_else(PoisonError::into_inner) = overrides;
+}
+
+/// The paste chord for one job. An explicit terminal-paste shortcut always
+/// shifts; else a per-application override outranks the global setting;
+/// else the setting applies, with Auto asking the focused window. Override
+/// keys match like `is_terminal`: lowercased, any whitespace-separated part.
+pub(crate) fn decide(
+    explicit_shift: bool,
+    overrides: &BTreeMap<String, TerminalPaste>,
+    setting: TerminalPaste,
+    focused_app: impl FnOnce() -> Option<String>,
+) -> bool {
+    if explicit_shift {
+        return true;
+    }
+    if overrides.is_empty() {
+        return paste_with_shift(setting, focused_app);
+    }
+    let app = focused_app().map(|app| app.to_lowercase());
+    let mode = app
+        .as_deref()
+        .and_then(|app| {
+            app.split_whitespace()
+                .find_map(|name| overrides.get(name))
+        })
+        .copied()
+        .unwrap_or(setting);
+    match mode {
+        TerminalPaste::Always => true,
+        TerminalPaste::Never => false,
+        TerminalPaste::Auto => app.is_some_and(|app| is_terminal(&app)),
     }
 }
 
@@ -181,6 +232,48 @@ mod tests {
         for setting in [TerminalPaste::Always, TerminalPaste::Never] {
             paste_with_shift(setting, || panic!("{setting:?} asked for the window"));
         }
+    }
+
+    #[test]
+    fn decide_honors_the_precedence() {
+        let overrides: BTreeMap<String, TerminalPaste> = [
+            ("herdr-app".to_owned(), TerminalPaste::Always),
+            ("windowsterminal".to_owned(), TerminalPaste::Never),
+        ]
+        .into_iter()
+        .collect();
+        let herdr = || Some("herdr-app".to_owned());
+        let terminal = || Some("windowsterminal".to_owned());
+        let other = || Some("firefox".to_owned());
+        // The explicit terminal-paste shortcut always shifts.
+        assert!(decide(true, &overrides, TerminalPaste::Never, || panic!()));
+        // An override outranks the global setting, both ways.
+        assert!(decide(false, &overrides, TerminalPaste::Never, herdr));
+        assert!(!decide(false, &overrides, TerminalPaste::Always, terminal));
+        // Unmatched apps fall through to the global setting.
+        assert!(decide(false, &overrides, TerminalPaste::Always, other));
+        assert!(!decide(false, &overrides, TerminalPaste::Never, || Some("kitty".to_owned())));
+        assert!(decide(false, &overrides, TerminalPaste::Auto, || Some("kitty".to_owned())));
+        assert!(!decide(false, &overrides, TerminalPaste::Auto, other));
+        // Case and X11 class parts match like is_terminal.
+        assert!(decide(false, &overrides, TerminalPaste::Never, || Some("Herdr-App".to_owned())));
+        assert!(decide(false, &overrides, TerminalPaste::Never, || Some("x herdr-app".to_owned())));
+        // No focus report leaves the global setting alone.
+        assert!(!decide(false, &overrides, TerminalPaste::Auto, || None));
+        assert!(decide(false, &overrides, TerminalPaste::Always, || None));
+        // An empty map behaves exactly like the pre-override path.
+        let empty = BTreeMap::new();
+        assert!(decide(false, &empty, TerminalPaste::Auto, || Some("kitty".to_owned())));
+        assert!(!decide(false, &empty, TerminalPaste::Auto, || Some("herdr-app".to_owned())));
+    }
+
+    #[test]
+    fn the_shared_overrides_round_trip() {
+        let shared = share_overrides(BTreeMap::new());
+        let mut next = BTreeMap::new();
+        next.insert("herdr-app".to_owned(), TerminalPaste::Always);
+        store_overrides(&shared, next.clone());
+        assert_eq!(*shared.read().unwrap(), next);
     }
 
     #[test]

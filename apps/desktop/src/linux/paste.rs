@@ -47,6 +47,8 @@ pub(crate) struct LinuxPaster {
     stop: Arc<AtomicBool>,
     /// When the paste shortcut is Ctrl+Shift+V: the terminal-paste preference, which the window changes live.
     paste_with_shift: Arc<AtomicU8>,
+    /// Per-application terminal-paste overrides, live like `paste_with_shift`.
+    overrides: crate::terminal_paste::SharedOverrides,
     /// When the shortcut that asked for the paste has let go of its keys.
     keys: ShortcutKeys,
     selection: Selection,
@@ -342,6 +344,7 @@ impl LinuxPaster {
     pub(crate) fn new(
         stop: Arc<AtomicBool>,
         paste_with_shift: Arc<AtomicU8>,
+        overrides: crate::terminal_paste::SharedOverrides,
         keys: ShortcutKeys,
     ) -> Result<Self> {
         let (backend, selection) = match LinuxSession::detect() {
@@ -359,6 +362,7 @@ impl LinuxPaster {
             backend,
             stop,
             paste_with_shift,
+            overrides,
             keys,
             selection,
             restore: Arc::default(),
@@ -453,12 +457,19 @@ impl LinuxPaster {
         self.selection.current().text()
     }
 
-    /// Whether Terminal paste is on. It turns every paste's Ctrl+V
-    /// into Ctrl+Shift+V, so a typed-text replacement cannot use it.
+    /// Whether Terminal paste is on for the focused window. It turns every
+    /// paste's Ctrl+V into Ctrl+Shift+V, so a typed-text replacement cannot
+    /// use it.
     pub(crate) fn pastes_with_shift(&self) -> bool {
-        crate::terminal_paste::paste_with_shift(
+        let overrides = self
+            .overrides
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        crate::terminal_paste::decide(
+            false,
+            &overrides,
             crate::terminal_paste::load(&self.paste_with_shift),
-            || None,
+            || crate::linux::context::focused_app_id(),
         )
     }
 
@@ -552,14 +563,18 @@ impl LinuxPaster {
     }
 
     fn send_paste(&mut self, mime: Mime, bytes: &[u8], shift: bool) -> Result<()> {
-        let setting = self.paste_with_shift.clone();
-        let resolve = || {
-            crate::terminal_paste::paste_with_shift(
-                crate::terminal_paste::load(&setting),
-                || None,
+        let paste_with_shift = {
+            let overrides = self
+                .overrides
+                .read()
+                .unwrap_or_else(PoisonError::into_inner);
+            crate::terminal_paste::decide(
+                shift,
+                &overrides,
+                crate::terminal_paste::load(&self.paste_with_shift),
+                || crate::linux::context::focused_app_id(),
             )
         };
-        let paste_with_shift = shift || resolve();
         match &mut self.backend {
             Backend::X11(paster) => {
                 paster.paste(mime, bytes, &self.stop, &self.keys, paste_with_shift)?
@@ -1226,6 +1241,7 @@ mod tests {
             .unwrap();
         let mut paster = LinuxPaster::new(
             Arc::new(AtomicBool::new(false)),
+            Default::default(),
             Default::default(),
             Default::default(),
         )
