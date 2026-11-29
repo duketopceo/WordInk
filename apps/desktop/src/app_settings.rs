@@ -2033,11 +2033,10 @@ mod tests {
         );
         let json = serde_json::to_string(&settings).unwrap();
         assert!(json.contains("\"herdr-app\":\"always\""), "{json}");
-        assert_eq!(
-            serde_json::to_string(&AppSettings::default())
+        assert!(
+            !serde_json::to_string(&AppSettings::default())
                 .unwrap()
-                .contains("terminal_paste_overrides"),
-            false
+                .contains("terminal_paste_overrides")
         );
     }
 
