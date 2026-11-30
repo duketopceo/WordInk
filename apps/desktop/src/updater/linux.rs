@@ -397,6 +397,7 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         let install = root.join("wordink");
         let data = root.join("hex");
+        fs::create_dir_all(&data).unwrap();
         fs::write(data.join("settings.json"), b"{}").unwrap();
         fs::create_dir_all(data.join("models")).unwrap();
         fs::create_dir_all(install.join("versions/1.0.0")).unwrap();
