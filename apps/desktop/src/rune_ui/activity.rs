@@ -80,6 +80,7 @@ impl ActivityPane {
                 processing: Some(DictationProcessing {
                     profile: "Chat".into(),
                     latency_ms: 910,
+                    rewrite_prompt: None,
                     fallback: None,
                 }),
                 reason: None,

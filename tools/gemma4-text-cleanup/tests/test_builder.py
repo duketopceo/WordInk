@@ -17,6 +17,10 @@ def test_history_export_skips_raw_entries():
                             "kind": "dictation",
                             "raw_text": "um hi",
                             "final_text": "Hi",
+                            "processing": {
+                                "profile": "Chat",
+                                "rewrite_prompt": "Use casual tone.",
+                            },
                         },
                         {
                             "kind": "raw",
@@ -31,6 +35,27 @@ def test_history_export_skips_raw_entries():
         rows = load_history_pairs(path)
         assert len(rows) == 1
         assert rows[0]["completion"] == "Hi"
+        assert rows[0]["profile_prompt"] == "Use casual tone."
+
+
+def test_history_export_skips_rows_without_rewrite_prompt():
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "history.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "entries": [
+                        {
+                            "kind": "dictation",
+                            "raw_text": "um hi",
+                            "final_text": "Hi",
+                        }
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        assert load_history_pairs(path) == []
 
 
 def test_build_training_rows_includes_synthetic_and_general_slice():

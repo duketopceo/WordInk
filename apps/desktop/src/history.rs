@@ -469,6 +469,9 @@ impl HistoryStore {
             processing: draft.processing.map(|processing| HistoryProcessing {
                 profile: truncated(&processing.profile, MAX_LABEL_BYTES),
                 latency_ms: processing.latency_ms,
+                rewrite_prompt: processing
+                    .rewrite_prompt
+                    .map(|prompt| truncated(&prompt, MAX_TEXT_BYTES)),
                 fallback: processing
                     .fallback
                     .map(|fallback| truncated(&fallback, MAX_FALLBACK_BYTES)),
@@ -895,6 +898,7 @@ mod tests {
             processing: Some(HistoryProcessing {
                 profile: "Messages".into(),
                 latency_ms: 120,
+                rewrite_prompt: None,
                 fallback: None,
             }),
             audio_ms: 900,

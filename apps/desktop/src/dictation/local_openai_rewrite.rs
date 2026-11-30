@@ -103,7 +103,8 @@ pub fn complete_cancellable(
             .ok()
             .and_then(|error| error.error)
             .and_then(|error| error.message)
-            .unwrap_or_else(|| String::from_utf8_lossy(&bytes).into_owned());
+            .filter(|message| !message.trim().is_empty())
+            .unwrap_or_else(|| "the server returned an error".to_owned());
         return Err(eyre!(
             "local post-processing failed (HTTP {}): {message}",
             status.as_u16()
@@ -291,5 +292,35 @@ mod tests {
     fn base_url_with_v1_suffix_is_rejected() {
         let error = chat_completions_url("http://127.0.0.1:8080/v1").unwrap_err();
         assert!(error.to_string().contains("without /v1"));
+    }
+
+    #[test]
+    fn http_error_does_not_echo_unparsed_response_body() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let secret = "transcript-echo-from-server";
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let body = secret;
+            write!(
+                stream,
+                "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            )
+            .unwrap();
+        });
+        let error = complete_cancellable(
+            "Say hello.",
+            &base,
+            "gemma4-cleanup",
+            Duration::from_secs(5),
+            &AtomicBool::new(false),
+        )
+        .unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("HTTP 500"));
+        assert!(!message.contains(secret));
+        server.join().unwrap();
     }
 }

@@ -549,6 +549,40 @@ pub(crate) fn generate_text_with(
     generate_cancellable(prompt, Some(model), deadline, cancelled)
 }
 
+/// A short fallback reason for history and logs — never an unparsed HTTP body or
+/// full generation prompt that could echo the transcript.
+fn post_processing_fallback_reason(
+    error: &color_eyre::Report,
+    local_openai: bool,
+) -> String {
+    let message = format!("{error}");
+    if local_openai {
+        if let Some(rest) = message.strip_prefix("local post-processing failed (HTTP ") {
+            let status = rest
+                .chars()
+                .take_while(|character| character.is_ascii_digit())
+                .collect::<String>();
+            if !status.is_empty() {
+                return format!("local post-processing failed (HTTP {status})");
+            }
+        }
+        if message.starts_with("local post-processing") {
+            return message
+                .lines()
+                .next()
+                .unwrap_or("local post-processing failed")
+                .to_owned();
+        }
+    }
+    if message.contains("cancelled") {
+        return "post-processing was cancelled".into();
+    }
+    if message.contains("exceeded") {
+        return "post-processing timed out".into();
+    }
+    "post-processing request failed".into()
+}
+
 /// Runs one generation and reports it as a processing observation. The text is
 /// `None` whenever the caller must fall back, with the reason recorded in the
 /// observation.
@@ -565,6 +599,8 @@ fn generate_observed(
                 ProcessingObservation {
                     profile: profile.name.clone(),
                     latency_ms: started.elapsed().as_millis() as u64,
+                    rewrite_prompt: (!profile.prompt.trim().is_empty())
+                        .then(|| profile.prompt.clone()),
                     fallback: Some("local post-processing is off in Labs".into()),
                 },
             );
@@ -578,6 +614,8 @@ fn generate_observed(
                 ProcessingObservation {
                     profile: profile.name.clone(),
                     latency_ms: started.elapsed().as_millis() as u64,
+                    rewrite_prompt: (!profile.prompt.trim().is_empty())
+                        .then(|| profile.prompt.clone()),
                     fallback: Some("local post-processing is misconfigured".into()),
                 },
             );
@@ -596,14 +634,20 @@ fn generate_observed(
     } else {
         generate_cancellable(prompt, profile.model.as_ref(), profile.deadline, cancelled)
     };
+    let local_openai = profile.use_local_openai;
     let (text, fallback) = match result.map(|generated| generated.text) {
         Ok(text) if !text.trim().is_empty() => (Some(text.trim().into()), None),
         Ok(_) => (None, Some("processor returned empty text".into())),
-        Err(error) => (None, Some(error.to_string())),
+        Err(error) => (
+            None,
+            Some(post_processing_fallback_reason(&error, local_openai)),
+        ),
     };
+    let rewrite_prompt = (!profile.prompt.trim().is_empty()).then(|| profile.prompt.clone());
     let observation = ProcessingObservation {
         profile: profile.name.clone(),
         latency_ms: started.elapsed().as_millis() as u64,
+        rewrite_prompt,
         fallback,
     };
     (text, observation)
@@ -941,6 +985,7 @@ impl Processed {
             .get_or_insert_with(|| ProcessingObservation {
                 profile: "Custom transformations".into(),
                 latency_ms: 0,
+                rewrite_prompt: None,
                 fallback: None,
             });
         observation.latency_ms = observation
@@ -1723,6 +1768,17 @@ mod tests {
 
     /// A rewrite with no time left, or one already cancelled, stops before
     /// asking for a service; nothing may add a fixed lookup timeout on top.
+    #[test]
+    fn post_processing_fallback_reason_omits_http_body_details() {
+        let error = eyre!(
+            "local post-processing failed (HTTP 500): {}",
+            "secret transcript echo"
+        );
+        let reason = super::post_processing_fallback_reason(&error, true);
+        assert_eq!(reason, "local post-processing failed (HTTP 500)");
+        assert!(!reason.contains("secret"));
+    }
+
     #[test]
     fn a_generation_without_time_or_after_cancellation_fails_promptly() {
         let started = Instant::now();

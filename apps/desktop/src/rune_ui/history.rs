@@ -260,6 +260,7 @@ impl HistoryPane {
         rewritten.processing = Some(crate::desktop::events::DictationProcessing {
             profile: "Chat".into(),
             latency_ms: 910,
+            rewrite_prompt: None,
             fallback: None,
         });
         Self {

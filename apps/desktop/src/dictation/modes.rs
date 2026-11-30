@@ -169,6 +169,7 @@ pub fn history_draft(
             crate::history::HistoryProcessing {
                 profile: processing.profile.clone(),
                 latency_ms: processing.latency_ms,
+                rewrite_prompt: processing.rewrite_prompt.clone(),
                 fallback: processing.fallback.clone(),
             }
         }),

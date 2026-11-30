@@ -134,6 +134,9 @@ pub enum DictationPhase {
 pub struct DictationProcessing {
     pub profile: String,
     pub latency_ms: u64,
+    /// The mode's rewrite instructions when post-processing ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rewrite_prompt: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback: Option<String>,
 }
@@ -631,6 +634,7 @@ mod tests {
             processing: Some(DictationProcessing {
                 profile: "slack".into(),
                 latency_ms: 321,
+                rewrite_prompt: Some("Fix it.".into()),
                 fallback: Some("deadline exceeded".into()),
             }),
             reason: None,
@@ -645,10 +649,11 @@ mod tests {
                 processing: Some(DictationProcessing {
                     profile,
                     latency_ms: 321,
+                    rewrite_prompt: Some(prompt),
                     fallback: Some(fallback),
                 }),
                 ..
-            } if profile == "slack" && fallback == "deadline exceeded"
+            } if profile == "slack" && prompt == "Fix it." && fallback == "deadline exceeded"
         ));
     }
 

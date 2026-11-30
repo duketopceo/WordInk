@@ -11,7 +11,12 @@ from __future__ import annotations
 import argparse
 import shutil
 import tempfile
+import types
 from pathlib import Path
+
+
+def _nonempty_jsonl_lines(path: Path) -> list[str]:
+    return [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def main() -> int:
@@ -35,23 +40,37 @@ def main() -> int:
     if not args.data.is_file():
         raise SystemExit(f"training JSONL not found: {args.data}")
 
+    train_lines = _nonempty_jsonl_lines(args.data)
+    if not train_lines:
+        raise SystemExit(f"training JSONL is empty: {args.data}")
+
     with tempfile.TemporaryDirectory(prefix="wordink-mlx-") as scratch:
         data_dir = Path(scratch)
-        shutil.copy(args.data, data_dir / "train.jsonl")
-        mlx_args = lora.build_parser().parse_args([])
-        mlx_args.model = args.model
-        mlx_args.train = True
-        mlx_args.data = str(data_dir)
-        mlx_args.adapter_path = str(args.output_dir)
-        mlx_args.iters = args.iters
-        mlx_args.batch_size = 1
-        mlx_args.learning_rate = args.learning_rate
-        mlx_args.mask_prompt = True
-        mlx_args.num_layers = args.num_layers
-        mlx_args.fine_tune_type = "lora"
+        (data_dir / "train.jsonl").write_text("\n".join(train_lines) + "\n", encoding="utf-8")
+        (data_dir / "valid.jsonl").write_text(train_lines[0] + "\n", encoding="utf-8")
+
+        mlx_args = vars(lora.build_parser().parse_args([]))
+        for key, value in lora.CONFIG_DEFAULTS.items():
+            if mlx_args.get(key) is None:
+                mlx_args[key] = value
+
+        mlx_args["model"] = args.model
+        mlx_args["train"] = True
+        mlx_args["data"] = str(data_dir)
+        mlx_args["adapter_path"] = str(args.output_dir)
+        mlx_args["iters"] = args.iters
+        mlx_args["batch_size"] = 1
+        mlx_args["learning_rate"] = args.learning_rate
+        mlx_args["mask_prompt"] = True
+        mlx_args["num_layers"] = args.num_layers
+        mlx_args["fine_tune_type"] = "lora"
+
+        lora_parameters = dict(mlx_args["lora_parameters"])
+        lora_parameters["rank"] = args.rank
+        mlx_args["lora_parameters"] = lora_parameters
 
         args.output_dir.mkdir(parents=True, exist_ok=True)
-        lora.run(mlx_args)
+        lora.run(types.SimpleNamespace(**mlx_args))
 
     print(f"saved MLX adapter to {args.output_dir}")
     return 0

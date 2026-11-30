@@ -29,11 +29,19 @@ def load_history_pairs(path: Path) -> list[dict]:
         final = (entry.get("final_text") or "").strip()
         if not raw or not final or raw == final:
             continue
+        processing = entry.get("processing") or {}
+        profile_prompt = (
+            (entry.get("profile_prompt") or "").strip()
+            or (processing.get("rewrite_prompt") or "").strip()
+            or (processing.get("prompt") or "").strip()
+        )
+        if not profile_prompt:
+            continue
         rows.append(
             {
                 "raw": raw,
                 "completion": final,
-                "profile_prompt": "Rewrite the transcript into clear, natural text while preserving the speaker's intended meaning.",
+                "profile_prompt": profile_prompt,
                 "application": entry.get("application") or "Unknown",
                 "vocabulary": [],
                 "source": "history",

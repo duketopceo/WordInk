@@ -59,6 +59,16 @@ After QLoRA or MLX training under `.local-gemma-training/` (gitignored):
 
 ## WordInk post-processing settings
 
+The local OpenAI rewrite path is Labs-only. Turn it on first (Settings → Labs, or settings JSON):
+
+```json
+{
+  "labs": {
+    "local_openai_rewrite": true
+  }
+}
+```
+
 In the mode's `post_processing` block (settings JSON or Modes UI when exposed):
 
 ```json
