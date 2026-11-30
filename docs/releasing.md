@@ -131,7 +131,7 @@ For version `V` (`stable.json` only on final releases):
 | `wordink-V-linux-x64.sig`, `wordink-V-linux-arm64.sig` | raw 64-byte ed25519 signature of each executable |
 | `wordink-V-linux-x64.tar.gz`, `wordink-V-linux-arm64.tar.gz` | tarball with the installer, desktop files and icons (made before signing, so it holds no `.sig`) |
 | `wordink-V-macos-arm64.zip` | unsigned `WordInk.app` (zip root `WordInk.app/`); what `install-macos.sh` and the macOS updater link use |
-| `wordink-V-windows-x64.zip` | unsigned build with `wordink.exe`; what `install.ps1` and the Windows updater link use |
+| `wordink-V-windows-x64.zip` | unsigned build with `wordink.exe`; used by `install.ps1` and authenticated against the update manifest |
 | `WordInk-for-Windows-Setup.exe` | per-user Inno Setup installer (no admin, Start Menu shortcut, uninstaller), unsigned |
 | `WordInk-for-Mac-Apple-Silicon.dmg` | disk image with `WordInk.app` and an Applications link, unsigned, not notarized |
 | `WordInk-for-Linux-x86_64.AppImage`, `WordInk-for-Linux-ARM64.AppImage` | AppImage of the same executable (no bundled libraries, no self-update) |
@@ -303,7 +303,7 @@ next check unless the bad release has been pulled back to a draft.
 | Linux x86_64, aarch64 | `.deb`, `.rpm` | The package manager; the app never replaces a package-managed executable. |
 | Linux x86_64, aarch64 | AppImage | None: download the new AppImage. |
 | macOS (Apple silicon) | `.dmg` or zip with `WordInk.app`, **unsigned**; `install-macos.sh` | The app only links to the newest release. It never installs one. |
-| Windows x64 | Setup `.exe` or zip with `wordink.exe`, **unsigned**; `install.ps1` | The app only links to the newest release. It never installs one. The Setup `.exe` and `install.ps1` install the same layout (`%LOCALAPPDATA%\Programs\WordInk`), so either updates the other's install. |
+| Windows x64 | Setup `.exe` or zip with `wordink.exe`, **unsigned**; `install.ps1` | Receipted per-user installs stage Setup after verifying the signed release checksums and installer hash. Restart to update installs in place, preserving configuration and startup preference. Other layouts link to the release. Older versions need a one-time manual upgrade to acquire this updater. |
 
 The tarball is assembled before signing and no longer contains `wordink.sig`,
 which the unpacked `install.sh` still looks for. Until the bootstrap installer

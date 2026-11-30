@@ -42,7 +42,12 @@ const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstal
 
 /// The activated `hex.exe`.
 #[derive(Clone, Debug)]
-pub struct Staged(PathBuf);
+pub struct Staged(PathBuf, Option<String>);
+
+/// A verified per-user WordInk Setup executable; installed only on restart.
+pub fn setup_installer(path: PathBuf, signed_checksum: String) -> Staged {
+    Staged(path, Some(signed_checksum))
+}
 
 /// Why this copy of Hex can't update itself; the window says so beside
 /// Download update, with what to do.
@@ -251,7 +256,7 @@ pub fn stage(file: &Path, console: Option<&Path>, version: &str) -> Result<Stage
     if let Err(error) = update_uninstall_entry(version) {
         tracing::warn!(%error, "could not update the Apps & Features version");
     }
-    Ok(Staged(executable))
+    Ok(Staged(executable, None))
 }
 
 /// Requires a valid Authenticode signature (chain and timestamp checked by
@@ -559,6 +564,49 @@ pub(super) fn activate(
 /// only starts the new version when the old process has actually exited, so
 /// a slow shutdown can never produce two running instances.
 pub fn restart_into(staged: &Staged) -> Result<()> {
+    if let Some(checksum) = &staged.1 {
+        let current = std::env::current_exe().wrap_err("could not locate the installed WordInk")?;
+        let script = format!(
+            "$old = Get-Process -Id {} -ErrorAction SilentlyContinue; \
+             if ($old -and -not $old.WaitForExit(300000)) {{ exit 1 }}; \
+             $key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'; \
+             $before = Get-ItemProperty -LiteralPath $key -Name WordInk -ErrorAction SilentlyContinue; \
+             try {{ if ((Get-FileHash -Algorithm SHA256 -LiteralPath $env:WORDINK_SETUP).Hash -ne $env:WORDINK_SETUP_HASH) {{ throw 'Installer checksum changed after verification' }}; \
+             $p = Start-Process -FilePath $env:WORDINK_SETUP -ArgumentList '/VERYSILENT','/NORESTART','/PRESERVESTARTUP=1' -Wait -PassThru; \
+             Add-Content -LiteralPath $env:WORDINK_UPDATE_LOG -Value ('Installer exited ' + $p.ExitCode) -ErrorAction SilentlyContinue }} \
+             catch {{ Add-Content -LiteralPath $env:WORDINK_UPDATE_LOG -Value ('Installer failed: ' + $_.Exception.Message) -ErrorAction SilentlyContinue }}; \
+             if ($before) {{ Set-ItemProperty -LiteralPath $key -Name WordInk -Value $before.WordInk -ErrorAction SilentlyContinue }} \
+             else {{ Remove-ItemProperty -LiteralPath $key -Name WordInk -ErrorAction SilentlyContinue }}; \
+             if (Test-Path -LiteralPath $env:WORDINK_EXE) {{ Start-Process -FilePath $env:WORDINK_EXE -ArgumentList 'app' }}; \
+             if ($p) {{ exit $p.ExitCode }} else {{ exit 1 }}",
+            std::process::id()
+        );
+        background_process::command("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &script,
+            ])
+            .env("WORDINK_SETUP", &staged.0)
+            .env("WORDINK_SETUP_HASH", checksum)
+            .env("WORDINK_EXE", current)
+            .env(
+                "WORDINK_UPDATE_LOG",
+                crate::app_paths::support_dir()?
+                    .join("updates")
+                    .join("windows-install.log"),
+            )
+            .env_remove("PSModulePath")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .wrap_err("could not schedule the WordInk installer")?;
+        return Ok(());
+    }
     background_process::command("powershell.exe")
         .args([
             "-NoProfile",
