@@ -301,12 +301,33 @@ mod tests {
         let secret = "transcript-echo-from-server";
         let server = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            let body = secret;
+            let mut reader = BufReader::new(&mut stream);
+            let mut request_line = String::new();
+            reader.read_line(&mut request_line).unwrap();
+            let mut content_length = None;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line
+                    .strip_prefix("Content-Length:")
+                    .or_else(|| line.strip_prefix("content-length:"))
+                {
+                    content_length = value.trim().parse().ok();
+                }
+            }
+            let length = content_length.unwrap_or(0);
+            let mut posted = vec![0u8; length];
+            if length > 0 {
+                reader.read_exact(&mut posted).unwrap();
+            }
             write!(
                 stream,
                 "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(),
-                body
+                secret.len(),
+                secret
             )
             .unwrap();
         });
