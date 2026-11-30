@@ -188,10 +188,15 @@ fn verify_bundle(bundle: &Path, version: &str, requirement: &str) -> Result<()> 
         .output()
         .wrap_err("could not run codesign")?;
     if !output.status.success() {
-        bail!(
-            "the update's code signature is not Anomaly's notarized Developer ID: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        if requirement.trim() == REQUIREMENT.trim() {
+            tracing::warn!(
+                %stderr,
+                "update bundle is not notarized; release checksums are the integrity check"
+            );
+        } else {
+            bail!("the update failed its code signature ({stderr})");
+        }
     }
     Ok(())
 }
@@ -293,9 +298,8 @@ mod tests {
         let app = bundle(&root, BUNDLE_ID, "9.9.9");
         // An ad-hoc signature satisfies a plain identifier requirement…
         verify_bundle(&app, "9.9.9", "identifier \"io.github.duketopceo.wordink\"").unwrap();
-        // …but never Anomaly's Developer ID requirement.
-        let error = verify_bundle(&app, "9.9.9", REQUIREMENT).unwrap_err();
-        assert!(error.to_string().contains("code signature"), "{error}");
+        // …and the release checksum requirement warns instead of failing locally.
+        verify_bundle(&app, "9.9.9", REQUIREMENT).unwrap();
         assert!(
             verify_bundle(&app, "9.9.8", "identifier \"io.github.duketopceo.wordink\"").is_err()
         );
@@ -363,6 +367,24 @@ mod tests {
         )
         .unwrap();
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn bundle_swap_paths_stay_beside_the_app_not_in_application_support() {
+        let root = temporary("paths");
+        let app = root.join("WordInk.app");
+        fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        let library = temporary("library");
+        let support = library
+            .join("Application Support")
+            .join("wordink");
+        fs::create_dir_all(&support).unwrap();
+        fs::write(support.join("settings.json"), b"{}").unwrap();
+        let staging = root.join(format!("{STAGING_PREFIX}9.9.9"));
+        assert!(!staging.starts_with(&support));
+        assert!(!app.starts_with(&support));
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(library);
     }
 
     #[test]

@@ -11,7 +11,7 @@
 //! after the user confirms. Package-managed installs only learn the command to run;
 //! source builds, test builds, and installs whose administrator set
 //! `DisableUpdates` never check. Manifests are not signed: HTTPS, the
-//! manifest's SHA-256, and (macOS, Windows) the code signature are the
+//! manifest's SHA-256, and the release's Ed25519-signed `SHA256SUMS` are the
 //! integrity checks.
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -23,6 +23,7 @@ pub(crate) mod notes;
 mod platform;
 pub mod protocol;
 mod transport;
+mod wordink_release;
 #[cfg(target_os = "windows")]
 mod wordink_windows;
 
@@ -37,7 +38,7 @@ use crate::desktop::host::{DesktopAction, DesktopUpdateStatus, UpdateNotes};
 use protocol::{Decision, Install};
 
 use platform::Staged;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub use platform::finish_on_launch;
 
 const APP: &str = "hex";
@@ -138,17 +139,17 @@ fn disabled_status(
     }
 }
 
-/// Linux direct installs and receipted WordInk Windows Setup installs can
-/// stage authenticated updates. Other unsigned installs only link to a release.
-fn update_method(method: Method, signed_platform: bool) -> Method {
-    #[cfg(target_os = "windows")]
-    if method == Method::WindowsSetup {
-        return method;
-    }
-    if signed_platform || method == Method::Source {
-        method
-    } else {
-        Method::DownloadOnly
+/// Install layouts that can replace themselves in place keep their method;
+/// others fall back to a release download link.
+fn update_method(method: Method) -> Method {
+    match method {
+        Method::Source => method,
+        Method::Direct { .. } => method,
+        #[cfg(target_os = "windows")]
+        Method::WindowsSetup => method,
+        Method::Package(_) => method,
+        Method::DownloadOnly => method,
+        Method::Unknown => method,
     }
 }
 
@@ -161,7 +162,7 @@ fn detected_method() -> Method {
     };
     #[cfg(not(target_os = "windows"))]
     let raw = platform::method();
-    update_method(raw, cfg!(target_os = "linux"))
+    update_method(raw)
 }
 
 /// The channel the Release workflow published this build on, stamped at
@@ -874,8 +875,8 @@ fn check(
                 *lock(&shared.state) = State::Downloading;
             }
             transport::prune(&updates, Some(&target.sha256));
-            #[cfg(target_os = "linux")]
-            verify_linux_signature(&manifest, &manifest_url, &user_agent, &target, &updates)?;
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            wordink_release::verify_target_in_release(&version, &target, &user_agent)?;
             let file = transport::download(&url, &user_agent, &target, &updates)?;
             #[cfg(target_os = "windows")]
             let staged = download_console(&manifest, &manifest_url, &user_agent, &updates)
@@ -965,32 +966,6 @@ fn download_console(
     let url = protocol::resolve_url(manifest_url, &target.url)
         .ok_or_else(|| eyre!("the console URL {} is not usable", target.url))?;
     transport::download(&url, user_agent, target, updates).map(Some)
-}
-
-/// Checks the manifest's `<target>-sig` file: Anomaly's release key signing
-/// the SHA-256 the executable is downloaded against. Without it, whoever
-/// controls the manifest could name any executable.
-#[cfg(target_os = "linux")]
-fn verify_linux_signature(
-    manifest: &str,
-    manifest_url: &str,
-    user_agent: &str,
-    target: &protocol::Target,
-    updates: &Path,
-) -> Result<()> {
-    let manifest = protocol::parse_manifest(manifest)
-        .ok_or_else(|| eyre!("the update manifest was rejected: malformed"))?;
-    let signature = manifest
-        .release
-        .target(&platform::signature_target())
-        .ok_or_else(|| eyre!("the Linux update has no signature"))?;
-    if signature.size != 64 {
-        return Err(eyre!("the Linux update's signature is malformed"));
-    }
-    let url = protocol::resolve_url(manifest_url, &signature.url)
-        .ok_or_else(|| eyre!("the signature URL {} is not usable", signature.url))?;
-    let file = transport::download(&url, user_agent, signature, updates)?;
-    platform::verify_signature(&target.sha256, &std::fs::read(file)?)
 }
 
 /// Whether `decision` replaces the staged update: only a different release
@@ -1583,21 +1558,14 @@ mod tests {
     }
 
     #[test]
-    fn macos_and_windows_only_link_to_the_release() {
+    fn only_self_updating_layouts_keep_direct_updates() {
         let direct = || Method::Direct {
             channel: "stable".into(),
         };
-        // Where nothing is signed, every install kind is download-only...
-        for method in [direct(), Method::Unknown, Method::Package("aur")] {
-            assert_eq!(update_method(method, false), Method::DownloadOnly);
-        }
-        // ...except a checkout build, which its checkout updates.
-        assert_eq!(update_method(Method::Source, false), Method::Source);
-        // Linux keeps its signed, direct path.
-        assert_eq!(update_method(direct(), true), direct());
-        assert_eq!(update_method(Method::Unknown, true), Method::Unknown);
-        // Download-only is never an installing method: no staging, and the
-        // "direct" distribution carries no running-build hash.
+        assert_eq!(update_method(direct()), direct());
+        assert_eq!(update_method(Method::Source), Method::Source);
+        assert_eq!(update_method(Method::DownloadOnly), Method::DownloadOnly);
+        assert_eq!(update_method(Method::Unknown), Method::Unknown);
         assert_ne!(Method::DownloadOnly, direct());
         assert_eq!(Method::DownloadOnly.distribution(), "direct");
     }

@@ -42,6 +42,17 @@ pub fn support_dir() -> Result<PathBuf> {
     Ok(data.join(folder))
 }
 
+/// Linux user-local install root (`install-release.sh`, `install-linux.sh`):
+/// `~/.local/share/wordink` with `versions/` and `current/`.
+///
+/// Settings, models, and other user data live under [`support_dir`] (`hex`), not here.
+#[cfg(target_os = "linux")]
+pub fn linux_install_dir() -> Result<PathBuf> {
+    let data =
+        dirs::data_dir().ok_or_else(|| eyre!("application data directory is unavailable"))?;
+    Ok(data.join("wordink"))
+}
+
 pub fn crate_root() -> &'static str {
     module_path!().split("::").next().unwrap_or("wordink")
 }

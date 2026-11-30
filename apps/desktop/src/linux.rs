@@ -123,6 +123,7 @@ pub(crate) fn run(shutdown: &'static AtomicBool) -> Result<()> {
     let activation = crate::linux::service::Activation::take_from_environment();
     crate::linux::service::refresh_x_authority();
     color_eyre::install()?;
+    crate::updater::finish_on_launch();
     let command = Cli::parse().command.unwrap_or(Command::App {
         hidden: false,
         rune_args: Vec::new(),
