@@ -14,7 +14,6 @@ use fs2::FileExt;
 
 use super::Method;
 use super::protocol::is_version_name;
-use super::wordink_release;
 
 #[cfg(target_arch = "x86_64")]
 pub const TARGET: &str = "linux-x64";
@@ -421,7 +420,7 @@ mod tests {
         let mut der = vec![
             0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
         ];
-        der.extend_from_slice(&wordink_release::RELEASE_KEY);
+        der.extend_from_slice(&super::super::wordink_release::RELEASE_KEY);
         const ALPHABET: &[u8; 64] =
             b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         let mut encoded = String::new();
