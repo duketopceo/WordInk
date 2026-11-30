@@ -167,7 +167,7 @@ mod tests {
     fn digest_matches_lowercase_sha256_hex() {
         assert_eq!(
             digest(b"wordink"),
-            "c8b821180c31ea0909cdfb036e9fbffa5110ccb7f9efb7a3e45f1358f80acd1"
+            "f8b8784cbb3bdf1d959c560957b6646d6ad968b398ce75a5971f6978f739e216"
         );
     }
 
