@@ -8,8 +8,8 @@
 ;   Start Menu\Programs\WordInk.lnk
 ;   HKCU Run value "WordInk"  (the app's own Launch at login command)
 ;
-; It writes no install.json receipt, so the app does not try to replace itself
-; (Windows builds are unsigned for now) and only links to newer releases.
+; The app uses this receipt to identify per-user installs eligible for
+; in-place updates authenticated with the release checksum signature.
 ; The uninstaller lives in %LOCALAPPDATA%\WordInk\uninstall, outside the
 ; program folder that install.ps1 swaps on update. Uninstalling keeps
 ; settings, history and models (%APPDATA%\wordink), as install.ps1 -Uninstall
@@ -84,7 +84,7 @@ Name: "{userprograms}\WordInk"; Filename: "{app}\wordink.exe"; Parameters: "app"
 
 [Registry]
 ; The same command the app writes for itself (src/windows/login_item.rs).
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "WordInk"; ValueData: """{app}\wordink.exe"" app --hidden"; Flags: uninsdeletevalue; Tasks: startup
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "WordInk"; ValueData: """{app}\wordink.exe"" app --hidden"; Flags: uninsdeletevalue; Tasks: startup; Check: ShouldConfigureStartup
 
 [Run]
 Filename: "{app}\wordink.exe"; Parameters: "app"; Description: "Open WordInk"; Flags: postinstall nowait skipifsilent
@@ -94,6 +94,12 @@ Type: files; Name: "{app}\install-receipt.txt"
 Type: dirifempty; Name: "{app}"
 
 [Code]
+// An in-app upgrade must retain the user's existing login preference.
+function ShouldConfigureStartup(): Boolean;
+begin
+  Result := CompareStr(ExpandConstant('{param:PRESERVESTARTUP|0}'), '1') <> 0;
+end;
+
 #if Arch == "x64"
 // The 64-bit vulkan-1.dll lives in the 64-bit System32 directory. Setup is a
 // 32-bit process, so a check on the sys constant may be redirected by WOW64

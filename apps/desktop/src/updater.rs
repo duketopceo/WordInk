@@ -23,6 +23,8 @@ pub(crate) mod notes;
 mod platform;
 pub mod protocol;
 mod transport;
+#[cfg(target_os = "windows")]
+mod wordink_windows;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
@@ -78,6 +80,9 @@ pub enum Method {
     /// Our installer's receipt (or, on macOS, a writable `Hex.app`): Hex
     /// downloads and stages updates itself on this channel.
     Direct { channel: String },
+    /// WordInk's per-user Windows Setup install, updated from signed release checksums.
+    #[cfg(target_os = "windows")]
+    WindowsSetup,
     /// A direct install Hex cannot replace (macOS: a read-only or translocated
     /// location); updates link to the download.
     DownloadOnly,
@@ -96,6 +101,8 @@ impl Method {
     fn distribution(&self) -> &str {
         match self {
             Self::Direct { .. } | Self::DownloadOnly => "direct",
+            #[cfg(target_os = "windows")]
+            Self::WindowsSetup => "direct",
             Self::Package(kind) => kind,
             Self::Source | Self::Unknown => "unknown",
         }
@@ -104,6 +111,8 @@ impl Method {
     fn channel(&self) -> &str {
         match self {
             Self::Direct { channel } => channel,
+            #[cfg(target_os = "windows")]
+            Self::WindowsSetup => "stable",
             _ => "stable",
         }
     }
@@ -129,17 +138,30 @@ fn disabled_status(
     }
 }
 
-/// Only Linux builds are signed (ed25519, `updater/linux.rs`), so only Linux
-/// installs itself. macOS and Windows ship unsigned until signing exists
-/// (R30): whatever this install looks like, their updater links to the
-/// release and never downloads, stages or runs anything. A checkout build
-/// stays a source build.
+/// Linux direct installs and receipted WordInk Windows Setup installs can
+/// stage authenticated updates. Other unsigned installs only link to a release.
 fn update_method(method: Method, signed_platform: bool) -> Method {
+    #[cfg(target_os = "windows")]
+    if method == Method::WindowsSetup {
+        return method;
+    }
     if signed_platform || method == Method::Source {
         method
     } else {
         Method::DownloadOnly
     }
+}
+
+fn detected_method() -> Method {
+    #[cfg(target_os = "windows")]
+    let raw = if wordink_windows::is_managed_install() {
+        Method::WindowsSetup
+    } else {
+        platform::method()
+    };
+    #[cfg(not(target_os = "windows"))]
+    let raw = platform::method();
+    update_method(raw, cfg!(target_os = "linux"))
 }
 
 /// The channel the Release workflow published this build on, stamped at
@@ -173,11 +195,13 @@ fn channel(method: &Method, setting: Option<UpdateChannel>, home: &str) -> Strin
 /// The update channel this install follows and how it was installed, in
 /// words, for the diagnostics summary. Reads the install, never the network.
 pub fn install_summary() -> (String, String) {
-    let method = update_method(platform::method(), cfg!(target_os = "linux"));
+    let method = detected_method();
     let home = home_channel(&method, BUILD_CHANNEL, crate::VERSION);
     let channel = channel(&method, AppSettings::saved_update_channel(), &home);
     let install = match &method {
         Method::Direct { .. } => "direct".to_owned(),
+        #[cfg(target_os = "windows")]
+        Method::WindowsSetup => "direct (signed update)".to_owned(),
         Method::DownloadOnly => "direct (download only)".to_owned(),
         Method::Package(kind) => (*kind).to_owned(),
         Method::Source => "source build".to_owned(),
@@ -376,7 +400,7 @@ pub struct Updater {
 
 impl Updater {
     pub fn start() -> Self {
-        let method = update_method(platform::method(), cfg!(target_os = "linux"));
+        let method = detected_method();
         let disabled = disabled_status(
             option_env!("HEX_TEST_BUILD") == Some("1"),
             crate::app_paths::is_local_build(),
@@ -827,6 +851,21 @@ fn check(
                     });
                 return Ok(State::Download { url });
             }
+            #[cfg(target_os = "windows")]
+            if *method == Method::WindowsSetup {
+                if staged.is_none() || restarting {
+                    *lock(&shared.state) = State::Downloading;
+                }
+                let (installer, checksum) =
+                    wordink_windows::prepare(&target, &version, &user_agent, &updates)?;
+                *lock(&shared.staged) = Some(StagedUpdate {
+                    staged: platform::setup_installer(installer, checksum),
+                    sha256: target.sha256,
+                    version,
+                });
+                *lock(&shared.notes) = None;
+                return Ok(State::Ready);
+            }
             let url = protocol::resolve_url(&manifest_url, &target.url)
                 .ok_or_else(|| eyre!("the update URL {} is not usable", target.url))?;
             // A staged update stays offered while a newer one downloads in
@@ -843,8 +882,7 @@ fn check(
                 .and_then(|console| platform::stage(&file, console.as_deref(), &version));
             #[cfg(not(target_os = "windows"))]
             let staged = platform::stage(&file, &version);
-            let staged = staged
-                .wrap_err_with(|| format!("could not stage WordInk {version}"))?;
+            let staged = staged.wrap_err_with(|| format!("could not stage WordInk {version}"))?;
             *lock(&shared.staged) = Some(StagedUpdate {
                 staged,
                 sha256: target.sha256,

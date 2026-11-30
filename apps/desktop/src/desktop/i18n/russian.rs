@@ -895,6 +895,10 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Mode {}", "Режим {}"),
     ("{name} already activates {conflict}. Remove it there before reassigning it.", "{name} уже активирует режим {conflict}. Уберите его оттуда, прежде чем назначать заново."),
     ("Could not restart Hex: {}", "Не удалось перезапустить Hex: {}"),
+    (
+        "Could not restart WordInk: {}",
+        "Не удалось перезапустить WordInk: {}",
+    ),
     ("Could not start listener: {}", "Не удалось запустить прослушивание: {}"),
     ("{audio} ms audio · {inference} ms inference", "{audio} мс звука · {inference} мс обработки"),
     ("{} ms total", "Всего: {} мс"),
@@ -1278,6 +1282,7 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("WordInk Dictation: recording", "Диктовка WordInk: запись"),
     ("WordInk Dictation: transcribing", "Диктовка WordInk: транскрипция"),
     ("WordInk Dictation: update available", "Диктовка WordInk: доступно обновление"),
+    ("Update available", "Доступно обновление"),
     ("Start meeting", "Начать встречу"),
     ("In a meeting", "На встрече"),
     ("Meetings turned on.", "Встречи включены."),

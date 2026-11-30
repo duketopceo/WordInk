@@ -902,6 +902,10 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Mode {}", "Modo {}"),
     ("{name} already activates {conflict}. Remove it there before reassigning it.", "{name} já ativa {conflict}. Remova-o de lá antes de atribuí-lo de novo."),
     ("Could not restart Hex: {}", "Não foi possível reiniciar o Hex: {}"),
+    (
+        "Could not restart WordInk: {}",
+        "Não foi possível reiniciar o WordInk: {}",
+    ),
     ("Could not start listener: {}", "Não foi possível iniciar a escuta: {}"),
     ("{audio} ms audio · {inference} ms inference", "{audio} ms de áudio · {inference} ms de inferência"),
     ("{} ms total", "{} ms no total"),
@@ -1272,6 +1276,7 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("WordInk Dictation: recording", "Ditado do WordInk: gravando"),
     ("WordInk Dictation: transcribing", "Ditado do WordInk: transcrevendo"),
     ("WordInk Dictation: update available", "Ditado do WordInk: atualização disponível"),
+    ("Update available", "Atualização disponível"),
     ("Start meeting", "Iniciar reunião"),
     ("In a meeting", "Em uma reunião"),
     ("Meetings turned on.", "Reuniões ativadas."),

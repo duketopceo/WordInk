@@ -147,6 +147,7 @@ rune-theme-opencode = { git = "https://github.com/anomalyco/rune.git", rev = "ba
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "metal", "wgsl"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+ed25519-dalek = { version = "2.2.0", default-features = false, features = ["std"] }
 keyring = { version = "3.6.3", default-features = false, features = ["windows-native"] }
 arboard = { version = "3.6.1", default-features = false, features = ["image-data"] }
 winreg = "0.55.0"

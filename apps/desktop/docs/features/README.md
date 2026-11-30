@@ -82,7 +82,7 @@ Download WordInk
 │   └── one-line installers
 │       ├── Linux -> install.sh (ed25519-verified, self-updating)
 │       ├── macOS -> install-macos.sh (unsigned WordInk.app, link-only updates)
-│       └── Windows -> install.ps1 (per user, unsigned, link-only updates)
+│       └── Windows -> Setup or install.ps1 (per user; signed-checksum updates)
 └── Dev channel -> rolling desktop-dev prerelease (dev.json)
 ```
 
@@ -1626,6 +1626,8 @@ failed; no visual or installed-app startup verification is claimed.
 
 ```ts
 Hex checks the release service            // maintain.updates
+├── WordInk Windows per-user installs -> verify the release checksum signature and installer hash,
+│   then stage Setup; Restart to update installs in place and keeps settings and startup preference
 ├── 10 s after launch, hourly (Dev channel: every 10 min and on window focus), and Check for updates -> anoma.ly/release/hex/desktop/<channel>.json
 │   ├── User-Agent: hex/<build channel>/<version> (hex/dev/0.0.0-dev-171, hex/stable/2.3.1); nothing else about the install
 │   ├── Failed check -> backs off, never past hourly
