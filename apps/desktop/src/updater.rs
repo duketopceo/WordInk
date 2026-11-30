@@ -23,8 +23,8 @@ pub(crate) mod notes;
 mod platform;
 pub mod protocol;
 mod transport;
-#[cfg(target_os = "windows")]
 mod wordink_release;
+#[cfg(target_os = "windows")]
 mod wordink_windows;
 
 use std::path::{Path, PathBuf};

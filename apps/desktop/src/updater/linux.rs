@@ -4,6 +4,7 @@
 
 use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -55,10 +56,11 @@ fn writable(path: &Path) -> bool {
 
 fn layout() -> Option<InstallLayout> {
     if let Some(destination) = appimage_path() {
-        return destination
-            .parent()
-            .filter(|parent| writable(parent) && writable(&destination))
-            .map(|_| InstallLayout::AppImage { destination });
+        let parent = destination.parent()?;
+        if writable(parent) && writable(&destination) {
+            return Some(InstallLayout::AppImage { destination });
+        }
+        return None;
     }
     let user = unsafe { libc::geteuid() };
     if user == 0 {
@@ -77,10 +79,10 @@ pub fn blocked() -> Option<&'static str> {
 
 pub fn method() -> Method {
     if let Some(destination) = appimage_path() {
-        return if destination
+        let writable_appimage = destination
             .parent()
-            .is_some_and(|parent| writable(parent) && writable(&destination))
-        {
+            .is_some_and(|parent| writable(parent) && writable(&destination));
+        return if writable_appimage {
             Method::Direct {
                 channel: super::build_channel().name().into(),
             }

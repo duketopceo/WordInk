@@ -2,6 +2,7 @@
 //! release key (`wordink.sha256sums.v1`). Shared by Windows, Linux, and macOS
 //! updaters before any release artifact is staged or executed.
 
+use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 
