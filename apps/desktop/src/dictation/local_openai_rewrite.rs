@@ -92,7 +92,7 @@ pub fn complete_cancellable(
     let bytes = response
         .body_mut()
         .with_config()
-        .limit(RESPONSE_BYTE_LIMIT)
+        .limit(RESPONSE_BYTE_LIMIT as u64)
         .read_to_vec()
         .map_err(|error| eyre!("couldn't read the local model response: {error}"))?;
     if cancelled.load(Ordering::Acquire) {
@@ -204,7 +204,7 @@ fn map_transport_error(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{BufRead, BufReader, Write};
+    use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     use std::thread;
 
