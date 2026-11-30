@@ -840,21 +840,21 @@ impl RecoveringAudioInput {
                 .target_revision
                 .unwrap_or(self.active_revision);
             if opened_revision != target_revision {
-                self.recovery.next_attempt = Some(now);
-                return RecoveringAudioInputEvent::Timeout;
+                self.recovery.failed(now);
+                return self.blocked_timeout(timeout);
             }
             match result {
                 Ok(Opened::Unchanged { selection }) => {
                     let Some(input) = self.input.as_mut() else {
                         // Nothing was open to keep; open a fresh input.
                         self.recovery.request_stream_recovery(now);
-                        return RecoveringAudioInputEvent::Timeout;
+                        return self.blocked_timeout(timeout);
                     };
                     // A stream that failed while this open was in flight is
                     // dead; open it again rather than keeping it.
                     if self.recovery.blocks_audio() {
-                        self.recovery.next_attempt = Some(now);
-                        return RecoveringAudioInputEvent::Timeout;
+                        self.recovery.failed(now);
+                        return self.blocked_timeout(timeout);
                     }
                     input.selection = selection;
                     self.active_revision = opened_revision;
@@ -1019,6 +1019,11 @@ impl RecoveringAudioInput {
         };
         self.replacement = None;
         Some(result)
+    }
+
+    fn blocked_timeout(&self, timeout: Duration) -> RecoveringAudioInputEvent {
+        std::thread::sleep(timeout);
+        RecoveringAudioInputEvent::Timeout
     }
 }
 
@@ -2738,6 +2743,34 @@ mod tests {
                 "Replacement microphone",
             ))))
         }
+    }
+
+    #[test]
+    fn stale_replacement_results_do_not_busy_wait() {
+        let mut input = RecoveringAudioInput::closed(None, 1, Some("Test microphone"));
+        input.finish_initial_open(Ok(named_input("Test microphone")), Instant::now());
+        input.request_selection(2, Some("Test microphone"));
+        let (sender, receiver) = mpsc::channel();
+        input.replacement = Some(receiver);
+        sender
+            .send((1, Ok(Opened::Unchanged {
+                selection: Selection::InUse,
+            })))
+            .unwrap();
+        let start = Instant::now();
+        let mut timeouts = 0_u32;
+        while start.elapsed() < Duration::from_millis(50) {
+            if matches!(
+                input.recv_timeout(Duration::from_millis(5), true),
+                RecoveringAudioInputEvent::Timeout
+            ) {
+                timeouts += 1;
+            }
+        }
+        assert!(
+            timeouts <= 12,
+            "stale replacement handling must sleep, not spin (saw {timeouts} timeouts in 50 ms)"
+        );
     }
 
     #[test]
