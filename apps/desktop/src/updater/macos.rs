@@ -188,10 +188,15 @@ fn verify_bundle(bundle: &Path, version: &str, requirement: &str) -> Result<()> 
         .output()
         .wrap_err("could not run codesign")?;
     if !output.status.success() {
-        tracing::warn!(
-            stderr = %String::from_utf8_lossy(&output.stderr).trim(),
-            "update bundle is not notarized; release checksums are the integrity check"
-        );
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        if requirement.trim() == REQUIREMENT.trim() {
+            tracing::warn!(
+                %stderr,
+                "update bundle is not notarized; release checksums are the integrity check"
+            );
+        } else {
+            bail!("the update failed its code signature ({stderr})");
+        }
     }
     Ok(())
 }
