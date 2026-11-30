@@ -1464,13 +1464,17 @@ mod tests {
 
     #[test]
     fn text_bytes_counts_retained_rewrite_prompt() {
-        let mut entry = draft("one");
-        entry.processing = Some(HistoryProcessing {
+        let path = temp_path("rewrite-prompt-bytes");
+        let mut store = HistoryStore::open(path, HistoryRetention::Forever, 0);
+        let mut saved = draft("one");
+        saved.processing = Some(HistoryProcessing {
             profile: "Chat".into(),
             latency_ms: 1,
             rewrite_prompt: Some("rewrite instructions".into()),
             fallback: None,
         });
+        let id = store.record(saved, 0).unwrap().unwrap();
+        let entry = store.entry(id).unwrap();
         assert!(entry.text_bytes() > entry.raw_text.len() + entry.final_text.len());
     }
 

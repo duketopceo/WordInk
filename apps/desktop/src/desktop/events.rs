@@ -694,11 +694,17 @@ mod tests {
                 ..
             } if text.is_empty() && profile == "Chat"
         ));
-        assert_eq!(event.text, "secret transcript");
-        assert_eq!(
-            event.processing.as_ref().unwrap().rewrite_prompt.as_deref(),
-            Some("Fix punctuation.")
-        );
+        assert!(matches!(
+            &event,
+            VoiceEvent::Dictation {
+                text,
+                processing: Some(DictationProcessing {
+                    rewrite_prompt: Some(prompt),
+                    ..
+                }),
+                ..
+            } if text == "secret transcript" && prompt == "Fix punctuation."
+        ));
     }
 
     #[test]
