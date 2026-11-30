@@ -14,6 +14,7 @@ body=${1:?Usage: prepend-release-download-table.sh <changelog-body>}
 base="https://github.com/$WORDINK_REPO/releases/download/$WORDINK_TAG"
 latest="https://github.com/$WORDINK_REPO/releases/latest/download"
 
+{
 cat <<MD
 ## Download
 
@@ -36,4 +37,5 @@ Packages: [$WORDINK_ASSET_DEB_AMD64]($base/$WORDINK_ASSET_DEB_AMD64),
 The other assets on this release (\`wordink-*\` executables and archives, \`install.*\`, \`stable.json\`, \`dev.json\`, \`SHA256SUMS\`) are for the in-app updater and verified installs.
 
 MD
-( printf '%s\n' "$body" ) || test $? -eq 141
+printf '%s\n' "$body"
+} || test $? -eq 141
