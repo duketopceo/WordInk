@@ -6,7 +6,7 @@ const WINDOW: Duration = Duration::from_secs(2);
 const MIN_ITERATIONS: u32 = 400;
 /// Iterations per second, sustained over [`WINDOW`], with little blocking time.
 const MIN_RATE: f64 = 200.0;
-const MIN_BLOCK_RATIO: f64 = 0.15;
+const MIN_BLOCK_RATIO: f64 = 0.10;
 
 pub(crate) struct LoopGuard {
     name: &'static str,

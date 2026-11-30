@@ -1021,6 +1021,8 @@ impl RecoveringAudioInput {
         Some(result)
     }
 
+    /// Returns `Timeout` after sleeping so the dictation loop does not spin when
+    /// microphone recovery defers work until the next attempt.
     fn blocked_timeout(&self, timeout: Duration) -> RecoveringAudioInputEvent {
         std::thread::sleep(timeout);
         RecoveringAudioInputEvent::Timeout

@@ -1092,14 +1092,12 @@ pub(crate) fn run(
             && pending == 0
             && !timeline.wants_audio();
         if idle && !input.is_active() {
-            let park_start = Instant::now();
+            let wait_start = Instant::now();
             thread::park_timeout(IDLE_RELEASED_WAIT);
-            blocked += park_start.elapsed();
-            loop_guard.tick(blocked);
-            continue;
-        }
-        let wait_start = Instant::now();
-        match input.recv_timeout(
+            blocked += wait_start.elapsed();
+        } else {
+            let wait_start = Instant::now();
+            match input.recv_timeout(
             UPDATE_INTERVAL,
             crate::audio::capture_idle(
                 capture.is_recording() || timeline.wants_audio(),
@@ -1292,7 +1290,6 @@ pub(crate) fn run(
                 )?;
             }
             RecoveringAudioInputEvent::OpenFailed(error) => {
-                blocked += wait_start.elapsed();
                 if !release_while_idle {
                     clear_listener();
                     return Err(eyre!("could not open the microphone: {error}"));
@@ -1307,7 +1304,8 @@ pub(crate) fn run(
                 emit_state(&mut events, active_state(false, pending), &device_label)?;
             }
         }
-        blocked += wait_start.elapsed();
+            blocked += wait_start.elapsed();
+        }
         loop_guard.tick(blocked);
     }
 
