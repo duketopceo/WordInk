@@ -207,8 +207,8 @@ impl Profile {
                 profile = profile.variant(variant);
             }
         }
-        profile.deadline(Duration::from_secs(settings.deadline_seconds.max(1)));
-        if settings.uses_local_openai() {
+        profile = profile.deadline(Duration::from_secs(settings.deadline_seconds.max(1)));
+        if settings.backend == crate::app_settings::PostProcessingBackend::LocalOpenAi {
             profile.use_local_openai = true;
             profile.local_openai_base_url = settings
                 .local_base_url
@@ -559,9 +559,19 @@ fn generate_observed(
     started: Instant,
 ) -> (Option<String>, ProcessingObservation) {
     let result = if profile.use_local_openai {
+        if !crate::labs::local_openai_rewrite() {
+            return (
+                None,
+                ProcessingObservation {
+                    profile: profile.name.clone(),
+                    latency_ms: started.elapsed().as_millis() as u64,
+                    fallback: Some("local post-processing is off in Labs".into()),
+                },
+            );
+        }
         let (Some(base), Some(model)) = (
-            profile.local_openai_base_url.as_deref(),
-            profile.local_openai_model.as_deref(),
+            profile.local_openai_base_url.as_deref().filter(|url| !url.trim().is_empty()),
+            profile.local_openai_model.as_deref().filter(|name| !name.trim().is_empty()),
         ) else {
             return (
                 None,

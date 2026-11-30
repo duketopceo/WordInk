@@ -793,6 +793,12 @@ fn rows(ui: &Ui) -> Vec<Row> {
         tr("Apps can ask Hex's local API for each segment's or word's start and end times."),
     ));
     rows.push(row(
+        Feature::LocalOpenAiRewrite,
+        None,
+        tr("Local model rewrite"),
+        tr("Let a mode's rewrite step call a local OpenAI-compatible chat server instead of OpenCode."),
+    ));
+    rows.push(row(
         Feature::SpeakersOnly,
         None,
         tr("Only on speakers"),
@@ -950,6 +956,7 @@ fn row_key(lab: Lab) -> &'static str {
         Feature::TranscribeFiles => "lab-transcribe-files",
         Feature::ApiProcessing => "lab-api-processing",
         Feature::ApiTimestamps => "lab-api-timestamps",
+        Feature::LocalOpenAiRewrite => "lab-local-openai-rewrite",
         Feature::SpeakersOnly => "lab-speakers-only",
     }
 }

@@ -11,7 +11,7 @@ After QLoRA or MLX training under `.local-gemma-training/` (gitignored):
    from peft import PeftModel
    from transformers import AutoModelForCausalLM, AutoTokenizer
    base = "google/gemma-4-E2B-it"
-   adapter = ".local-gemma-training/qlora-out"
+   adapter = "tools/gemma4-text-cleanup/.local-gemma-training/qlora-out"
    model = AutoModelForCausalLM.from_pretrained(base)
    model = PeftModel.from_pretrained(model, adapter)
    merged = model.merge_and_unload()
@@ -66,7 +66,7 @@ In the mode's `post_processing` block (settings JSON or Modes UI when exposed):
   "enabled": true,
   "backend": "local_openai",
   "local_base_url": "http://127.0.0.1:8080",
-  "local_model": "gemma4-cleanup",
+  "local_model": ".local-gemma-training/mlx-4bit",
   "prompt": "Rewrite the transcript into clear, natural text while preserving the speaker's intended meaning.",
   "deadline_seconds": 30
 }

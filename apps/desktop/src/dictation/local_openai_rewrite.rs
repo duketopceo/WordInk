@@ -9,6 +9,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::net;
 
+/// Upper bound on rewrite response bytes (long transcripts still fit; hostile
+/// servers cannot grow responses without bound).
+const RESPONSE_BYTE_LIMIT: usize = 512 * 1024;
+
 #[derive(Serialize)]
 struct ChatRequest<'a> {
     model: &'a str,
@@ -59,6 +63,7 @@ pub fn complete_cancellable(
     if cancelled.load(Ordering::Acquire) {
         return Err(eyre!("local post-processing was cancelled"));
     }
+    validate_base_url(base_url)?;
     let path = chat_completions_url(base_url)?;
     let body = serde_json::to_string(&ChatRequest {
         model,
@@ -72,18 +77,22 @@ pub fn complete_cancellable(
     if cancelled.load(Ordering::Acquire) {
         return Err(eyre!("local post-processing was cancelled"));
     }
-    let agent = agent_for_url(&path, remaining);
-    let response = agent
+    let agent = agent_for_url(base_url, remaining);
+    let mut response = agent
         .post(&path)
         .header("Content-Type", "application/json")
         .header("Accept", "application/json")
         .send(body.as_bytes())
         .map_err(|error| map_transport_error(&path, error, started, deadline, cancelled))?;
+    if cancelled.load(Ordering::Acquire) {
+        return Err(eyre!("local post-processing was cancelled"));
+    }
+    remaining_deadline(started, deadline)?;
     let status = response.status();
     let bytes = response
         .body_mut()
         .with_config()
-        .limit(512 * 1024)
+        .limit(RESPONSE_BYTE_LIMIT)
         .read_to_vec()
         .map_err(|error| eyre!("couldn't read the local model response: {error}"))?;
     if cancelled.load(Ordering::Acquire) {
@@ -108,42 +117,57 @@ pub fn complete_cancellable(
     Ok(choice.message.content.clone())
 }
 
-fn chat_completions_url(base_url: &str) -> Result<String> {
+fn validate_base_url(base_url: &str) -> Result<()> {
     let trimmed = base_url.trim();
     if trimmed.is_empty() {
         return Err(eyre!("local post-processing base URL is empty"));
     }
+    let without_trailing = trimmed.trim_end_matches('/');
+    if without_trailing.ends_with("/v1") {
+        return Err(eyre!(
+            "local post-processing base URL must be the server root (without /v1)"
+        ));
+    }
+    Ok(())
+}
+
+fn chat_completions_url(base_url: &str) -> Result<String> {
+    let trimmed = base_url.trim();
+    validate_base_url(trimmed)?;
     let base = trimmed.trim_end_matches('/');
     Ok(format!("{base}/v1/chat/completions"))
 }
 
-fn agent_for_url(url: &str, deadline: Duration) -> ureq::Agent {
+fn agent_for_url(base_url: &str, deadline: Duration) -> ureq::Agent {
     let builder = |config: net::Config| {
         config
-            .timeout_global(Some(deadline.max(Duration::from_millis(200))))
+            .timeout_global(Some(deadline))
             .http_status_as_error(false)
     };
-    if url_starts_with_loopback(url) {
+    if url_starts_with_loopback(base_url) {
         net::loopback_agent(builder)
     } else {
-        net::agent(url, builder)
+        net::agent(base_url, builder)
     }
 }
 
 fn url_starts_with_loopback(url: &str) -> bool {
-    url::Url::parse(url)
-        .ok()
-        .and_then(|parsed| parsed.host())
-        .is_some_and(|host| match host {
-            url::Host::Domain(name) => {
-                name == "localhost"
-                    || name == "127.0.0.1"
-                    || name == "::1"
-                    || name == "[::1]"
-            }
-            url::Host::Ipv4(address) => address.is_loopback(),
-            url::Host::Ipv6(address) => address.is_loopback(),
-        })
+    let Ok(parsed) = url::Url::parse(url.trim()) else {
+        return false;
+    };
+    let Some(host) = parsed.host() else {
+        return false;
+    };
+    match host {
+        url::Host::Domain(name) => {
+            name == "localhost"
+                || name == "127.0.0.1"
+                || name == "::1"
+                || name == "[::1]"
+        }
+        url::Host::Ipv4(address) => address.is_loopback(),
+        url::Host::Ipv6(address) => address.is_loopback(),
+    }
 }
 
 fn remaining_deadline(started: Instant, deadline: Duration) -> Result<Duration> {
@@ -180,7 +204,7 @@ fn map_transport_error(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{BufRead, BufReader, Read, Write};
+    use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     use std::thread;
 
@@ -194,21 +218,29 @@ mod tests {
             let mut request_line = String::new();
             reader.read_line(&mut request_line).unwrap();
             assert!(request_line.contains("POST"));
+            let mut content_length = None;
             loop {
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap();
                 if line == "\r\n" {
                     break;
                 }
+                if let Some(value) = line
+                    .strip_prefix("Content-Length:")
+                    .or_else(|| line.strip_prefix("content-length:"))
+                {
+                    content_length = value.trim().parse().ok();
+                }
             }
-            let mut posted = String::new();
-            reader.read_to_string(&mut posted).unwrap();
-            let posted: serde_json::Value = serde_json::from_str(&posted).unwrap();
+            let length = content_length.unwrap_or(0);
+            let mut posted = vec![0u8; length];
+            reader.read_exact(&mut posted).unwrap();
+            let posted: serde_json::Value = serde_json::from_slice(&posted).unwrap();
             assert_eq!(posted["model"], "gemma4-cleanup");
             assert_eq!(posted["messages"][0]["role"], "user");
             write!(
                 stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                 body.len(),
                 body
             )
@@ -253,5 +285,11 @@ mod tests {
             chat_completions_url("http://127.0.0.1:8080/").unwrap(),
             "http://127.0.0.1:8080/v1/chat/completions"
         );
+    }
+
+    #[test]
+    fn base_url_with_v1_suffix_is_rejected() {
+        let error = chat_completions_url("http://127.0.0.1:8080/v1").unwrap_err();
+        assert!(error.to_string().contains("without /v1"));
     }
 }

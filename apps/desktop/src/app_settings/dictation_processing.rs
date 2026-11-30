@@ -52,8 +52,10 @@ pub struct DictationMode {
 pub enum PostProcessingBackend {
     /// OpenCode's loopback HTTP API (default).
     #[default]
+    #[serde(rename = "opencode")]
     OpenCode,
     /// A local OpenAI-compatible chat server (`mlx_vlm.server`, `llama-server`, …).
+    #[serde(rename = "local_openai")]
     LocalOpenAi,
 }
 

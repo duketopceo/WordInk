@@ -160,6 +160,7 @@ impl Feature {
             | Self::TranscribeFiles
             | Self::ApiProcessing
             | Self::ApiTimestamps
+            | Self::LocalOpenAiRewrite
             | Self::SpeakersOnly
             | Self::PauseMenu
             | Self::MoreDictationShortcuts => Audience::Everyone,
@@ -237,6 +238,7 @@ impl Feature {
             | Self::MeetingNotesFile
             | Self::MoreDictationShortcuts => 20261109,
             Self::AppModelSwitching | Self::ApiTimestamps | Self::PauseMenu => 20261110,
+            Self::LocalOpenAiRewrite => 20261130,
         }
     }
 
@@ -355,6 +357,7 @@ impl Feature {
             | Self::TranscribeFiles
             | Self::ApiProcessing
             | Self::ApiTimestamps
+            | Self::LocalOpenAiRewrite
             | Self::SpeakersOnly => true,
         }
     }
@@ -431,6 +434,7 @@ impl Feature {
             Self::TranscribeFiles => "transcribe-files",
             Self::ApiProcessing => "api-processing",
             Self::ApiTimestamps => "api-timestamps",
+            Self::LocalOpenAiRewrite => "local-openai-rewrite",
             Self::SpeakersOnly => "speakers-only",
             Self::PauseMenu => "pause-menu",
             Self::MoreDictationShortcuts => "more-dictation-shortcuts",
@@ -509,6 +513,7 @@ impl Feature {
             Self::TranscribeFiles => "labs.transcribe_files",
             Self::ApiProcessing => "labs.api_processing",
             Self::ApiTimestamps => "labs.api_timestamps",
+            Self::LocalOpenAiRewrite => "labs.local_openai_rewrite",
             Self::SpeakersOnly => "labs.speakers_only",
             Self::PauseMenu => "labs.pause_menu",
             Self::MoreDictationShortcuts => "labs.more_dictation_shortcuts",
@@ -593,6 +598,7 @@ impl Feature {
             Self::TranscribeFiles => settings.labs.transcribe_files,
             Self::ApiProcessing => settings.labs.api_processing,
             Self::ApiTimestamps => settings.labs.api_timestamps,
+            Self::LocalOpenAiRewrite => settings.labs.local_openai_rewrite,
             Self::SpeakersOnly => settings.labs.speakers_only,
             Self::PauseMenu => settings.labs.pause_menu,
             Self::MoreDictationShortcuts => settings.labs.more_dictation_shortcuts,
@@ -671,6 +677,7 @@ impl Feature {
             &mut labs.transcribe_files,
             &mut labs.api_processing,
             &mut labs.api_timestamps,
+            &mut labs.local_openai_rewrite,
             &mut labs.speakers_only,
             &mut labs.app_model_switching,
             &mut labs.pause_menu,
@@ -763,6 +770,7 @@ impl Feature {
             Self::TranscribeFiles => settings.labs.transcribe_files = on,
             Self::ApiProcessing => settings.labs.api_processing = on,
             Self::ApiTimestamps => settings.labs.api_timestamps = on,
+            Self::LocalOpenAiRewrite => settings.labs.local_openai_rewrite = on,
             Self::SpeakersOnly => settings.labs.speakers_only = on,
             Self::PauseMenu => settings.labs.pause_menu = on,
             Self::MoreDictationShortcuts => settings.labs.more_dictation_shortcuts = on,
@@ -865,6 +873,8 @@ const PAUSE_MENU: u64 = APP_MODEL_SWITCHING << 1;
 /// The next bit above Pause from menu bar: the local API's
 /// `timestamps=segment|word` returns native timings.
 const API_TIMESTAMPS: u64 = PAUSE_MENU << 1;
+/// The next bit above API timestamps: Modes may call a local OpenAI server.
+const LOCAL_OPENAI_REWRITE: u64 = API_TIMESTAMPS << 1;
 
 /// This process's `labs` switches: unknown until settings load or one is
 /// first read.
@@ -1087,6 +1097,11 @@ fn encode_where(settings: &LabsSettings, reaches: impl Fn(Feature) -> bool) -> u
             Feature::ApiTimestamps,
             settings.api_timestamps,
             API_TIMESTAMPS,
+        ),
+        (
+            Feature::LocalOpenAiRewrite,
+            settings.local_openai_rewrite,
+            LOCAL_OPENAI_REWRITE,
         ),
         (Feature::SpeakersOnly, settings.speakers_only, SPEAKERS_ONLY),
         (Feature::PauseMenu, settings.pause_menu, PAUSE_MENU),
@@ -1734,6 +1749,17 @@ mod tests {
         assert!(Feature::ApiTimestamps.on_this_os());
         assert_eq!(Feature::ApiTimestamps.added(), 20261110);
         assert_eq!(Feature::ApiTimestamps.audience(), Audience::Everyone);
+    }
+
+    #[test]
+    fn local_openai_rewrite_is_its_own_bit_and_off_by_default() {
+        let mut labs = LabsSettings::default();
+        assert_eq!(encode_where(&labs, |_| true) & LOCAL_OPENAI_REWRITE, 0);
+        labs.local_openai_rewrite = true;
+        let state = encode_where(&labs, |_| true);
+        assert_ne!(state & LOCAL_OPENAI_REWRITE, 0);
+        assert_eq!(state & API_TIMESTAMPS, 0);
+        assert!(Feature::LocalOpenAiRewrite.on_this_os());
     }
 
     #[test]

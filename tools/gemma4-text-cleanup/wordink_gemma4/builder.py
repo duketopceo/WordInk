@@ -13,6 +13,10 @@ from .formatter import VocabularyEntry, build_rewrite_prompt, format_record, wri
 from .history_export import load_history_pairs
 from .synthetic import default_synthetic_pairs
 
+DEFAULT_PROFILE_PROMPT = (
+    "Rewrite the transcript into clear, natural text while preserving the speaker's intended meaning."
+)
+
 
 def _vocab(rows: list[dict]) -> list[VocabularyEntry]:
     out: list[VocabularyEntry] = []
@@ -29,6 +33,7 @@ def _vocab(rows: list[dict]) -> list[VocabularyEntry]:
 def build_training_rows(
     *,
     profile_prompt: str,
+    profile_prompt_is_override: bool,
     synthetic: list[dict],
     history: list[dict],
     general_slice: float,
@@ -38,7 +43,11 @@ def build_training_rows(
     rng = random.Random(seed)
     records: list[dict] = []
     for row in synthetic + history:
-        prompt = row.get("profile_prompt") or profile_prompt
+        prompt = (
+            profile_prompt
+            if profile_prompt_is_override
+            else (row.get("profile_prompt") or profile_prompt)
+        )
         vocab = _vocab(row.get("vocabulary"))
         user_prompt = build_rewrite_prompt(
             profile_prompt=prompt,
@@ -56,18 +65,22 @@ def build_training_rows(
             line = line.strip()
             if line:
                 general.append(json.loads(line))
-    if general and general_slice > 0:
-        count = max(1, int(len(records) * general_slice))
-        count = min(count, len(general))
-        picked = rng.sample(general, count)
-        if style == "chat":
-            records.extend(picked)
-        else:
-            for item in picked:
-                messages = item["messages"]
-                records.append(
-                    format_record(messages[0]["content"], messages[1]["content"], style=style)
-                )
+    if general and general_slice > 0 and records:
+        count = int(len(records) * general_slice)
+        if count > len(general):
+            raise ValueError(
+                f"general-chat-slice requests {count} replay rows but only {len(general)} are available"
+            )
+        if count > 0:
+            picked = rng.sample(general, count)
+            if style == "chat":
+                records.extend(picked)
+            else:
+                for item in picked:
+                    messages = item["messages"]
+                    records.append(
+                        format_record(messages[0]["content"], messages[1]["content"], style=style)
+                    )
     rng.shuffle(records)
     return records
 
@@ -85,10 +98,7 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="Opt-in path to local history.json (never commit this file)",
     )
-    parser.add_argument(
-        "--profile-prompt",
-        default="Rewrite the transcript into clear, natural text while preserving the speaker's intended meaning.",
-    )
+    parser.add_argument("--profile-prompt", default=argparse.SUPPRESS)
     parser.add_argument(
         "--general-chat-slice",
         type=float,
@@ -108,6 +118,9 @@ def main(argv: list[str] | None = None) -> int:
         print("general-chat-slice must be between 0 and 0.15", file=sys.stderr)
         return 2
 
+    profile_prompt_is_override = hasattr(args, "profile_prompt")
+    profile_prompt = getattr(args, "profile_prompt", DEFAULT_PROFILE_PROMPT)
+
     history_rows: list[dict] = []
     if args.history:
         if not args.history.is_file():
@@ -115,14 +128,20 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         history_rows = load_history_pairs(args.history)
 
-    records = build_training_rows(
-        profile_prompt=args.profile_prompt,
-        synthetic=default_synthetic_pairs(),
-        history=history_rows,
-        general_slice=args.general_chat_slice,
-        seed=args.seed,
-        style="chat" if args.style == "chat" else "prompt_completion",
-    )
+    try:
+        records = build_training_rows(
+            profile_prompt=profile_prompt,
+            profile_prompt_is_override=profile_prompt_is_override,
+            synthetic=default_synthetic_pairs(),
+            history=history_rows,
+            general_slice=args.general_chat_slice,
+            seed=args.seed,
+            style="chat" if args.style == "chat" else "prompt_completion",
+        )
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 2
+
     args.output.parent.mkdir(parents=True, exist_ok=True)
     write_jsonl(args.output, records)
     size = args.output.stat().st_size

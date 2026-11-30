@@ -12,6 +12,7 @@ import argparse
 import json
 import runpy
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -21,7 +22,7 @@ FIXTURE = ROOT / "tests/fixtures/vocabulary/manifest.json"
 SCORE = runpy.run_path(str(Path(__file__).with_name("vocabulary-eval.py")))
 
 
-def cleanup(base_url: str, model: str, prompt: str) -> str:
+def cleanup(base_url: str, model: str, prompt: str) -> tuple[str, int]:
     url = base_url.rstrip("/") + "/v1/chat/completions"
     body = json.dumps(
         {
@@ -36,9 +37,11 @@ def cleanup(base_url: str, model: str, prompt: str) -> str:
         headers={"Content-Type": "application/json", "Accept": "application/json"},
         method="POST",
     )
+    started = time.perf_counter()
     with urllib.request.urlopen(request, timeout=120) as response:
         payload = json.loads(response.read().decode("utf-8"))
-    return payload["choices"][0]["message"]["content"].strip()
+    inference_ms = int((time.perf_counter() - started) * 1000)
+    return payload["choices"][0]["message"]["content"].strip(), inference_ms
 
 
 def main() -> int:
@@ -71,11 +74,21 @@ def main() -> int:
             application="Benchmark",
         )
         try:
-            text = cleanup(args.base_url, args.model, prompt)
+            text, inference_ms = cleanup(args.base_url, args.model, prompt)
         except (urllib.error.URLError, KeyError, json.JSONDecodeError) as error:
             print(f"{clip['id']}: request failed: {error}", file=sys.stderr)
             return 1
-        results.append({"type": "clip", "id": clip["id"], "transcript": text, "expected": expected})
+        duration_s = clip.get("duration_s") or 1.0
+        results.append(
+            {
+                "type": "clip",
+                "id": clip["id"],
+                "transcript": text,
+                "expected": expected,
+                "inference_ms": inference_ms,
+                "audio_ms": int(duration_s * 1000),
+            }
+        )
 
     report = SCORE["score"](manifest, results)
     print(json.dumps(report, indent=2))

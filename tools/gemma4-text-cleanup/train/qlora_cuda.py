@@ -67,12 +67,13 @@ def main() -> int:
 
     def format_example(row):
         if "messages" in row:
-            text = tokenizer.apply_chat_template(
-                row["messages"], tokenize=False, add_generation_prompt=False
-            )
-        else:
-            text = row["prompt"] + row["completion"]
-        return {"text": text}
+            return {"messages": row["messages"]}
+        return {
+            "messages": [
+                {"role": "user", "content": row["prompt"]},
+                {"role": "assistant", "content": row["completion"]},
+            ]
+        }
 
     formatted = dataset.map(format_example, remove_columns=dataset.column_names)
 
@@ -85,7 +86,6 @@ def main() -> int:
         save_steps=100,
         bf16=True,
         completion_only_loss=True,
-        dataset_text_field="text",
     )
     trainer = SFTTrainer(
         model=model,

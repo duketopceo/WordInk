@@ -14,7 +14,12 @@ def load_history_pairs(path: Path) -> list[dict]:
     paste-ready completion. Skips raw-only entries and empty strings.
     """
     payload = json.loads(path.read_text(encoding="utf-8"))
-    entries = payload.get("entries", payload if isinstance(payload, list) else [])
+    if isinstance(payload, list):
+        entries = payload
+    elif isinstance(payload, dict):
+        entries = payload.get("entries", [])
+    else:
+        entries = []
     rows: list[dict] = []
     for entry in entries:
         kind = entry.get("kind", "dictation")

@@ -36,9 +36,10 @@ def test_history_export_skips_raw_entries():
 def test_build_training_rows_includes_synthetic_and_general_slice():
     rows = build_training_rows(
         profile_prompt="Global",
+        profile_prompt_is_override=False,
         synthetic=[{"raw": "a", "completion": "A"}],
         history=[],
-        general_slice=0.5,
+        general_slice=1.0,
         seed=1,
         style="chat",
     )
