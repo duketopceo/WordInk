@@ -20,6 +20,7 @@ use color_eyre::Result;
 
 use crate::app_settings::{AppSettings, HotkeyBinding};
 use crate::desktop::activity::DesktopActivity;
+use crate::desktop::i18n::tr_fill;
 use crate::desktop::events::EventReader;
 use crate::desktop::host::{
     DesktopAction, DesktopListenerSnapshot, DesktopShortcut, DesktopSnapshot,
@@ -872,7 +873,7 @@ impl LinuxDesktopHost {
         // Restart to update asks systemd to restart Hex after the updater's
         // final check; only a failure needs showing.
         if let Some(Err(error)) = self.updater.take_restart() {
-            self.error = Some(format!("Could not restart Hex: {error:#}"));
+            self.error = Some(tr_fill("Could not restart WordInk: {}", &format!("{error:#}")));
         }
         // Settings may set up the transformations workspace at any time.
         if self.personal_commands_checked_at.elapsed() >= Duration::from_secs(2) {
@@ -1456,7 +1457,7 @@ impl LinuxDesktopHost {
                     let _ = std::fs::write(marker, b"");
                 }
                 if let Err(error) = self.updater.act(&action) {
-                    self.error = Some(format!("Could not restart Hex: {error:#}"));
+                    self.error = Some(tr_fill("Could not restart WordInk: {}", &format!("{error:#}")));
                     return Err(error);
                 }
             }

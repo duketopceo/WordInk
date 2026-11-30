@@ -278,7 +278,7 @@ pub(crate) fn launcher() -> Result<PathBuf> {
         Some(path) if !executable.is_file() => PathBuf::from(path),
         _ => executable,
     };
-    let current = crate::app_paths::support_dir()?.join("current").join("wordink");
+    let current = crate::app_paths::linux_install_dir()?.join("current").join("wordink");
     let managed = executable
         .parent()
         .and_then(Path::parent)

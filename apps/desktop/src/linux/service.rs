@@ -950,7 +950,7 @@ fn custom_root() -> bool {
 
 /// Whether `root` is the default data root under the user's data directory.
 fn default_root(root: &Path, data: Option<&Path>) -> bool {
-    data.is_some_and(|data| root == data.join("wordink"))
+    data.is_some_and(|data| root == data.join("hex"))
 }
 
 fn systemctl(arguments: &[&str]) -> Result<()> {

@@ -159,7 +159,10 @@ fn installed_layout(executable: &Path, user: u32) -> Option<(PathBuf, PathBuf)> 
     if user == 0 {
         return None;
     }
-    let support = crate::app_paths::support_dir().ok()?.canonicalize().ok()?;
+    let support = crate::app_paths::linux_install_dir()
+        .ok()?
+        .canonicalize()
+        .ok()?;
     let versions = support.join("versions").canonicalize().ok()?;
     let parent = executable.parent()?;
     (executable.starts_with(&versions)
@@ -388,20 +391,22 @@ mod tests {
     }
 
     #[test]
-    fn activate_touches_only_versions_not_settings_or_models() {
+    fn activate_touches_only_versions_not_user_data() {
         let root = std::env::temp_dir().join(format!("wordink-linux-paths-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
-        fs::write(root.join("settings.json"), b"{}").unwrap();
-        fs::create_dir_all(root.join("models")).unwrap();
-        fs::create_dir_all(root.join("versions/1.0.0")).unwrap();
-        fs::write(root.join("versions/1.0.0/wordink"), b"old").unwrap();
-        symlink("versions/1.0.0", root.join("current")).unwrap();
-        let staging = root.join("wordink.staging");
+        let install = root.join("wordink");
+        let data = root.join("hex");
+        fs::write(data.join("settings.json"), b"{}").unwrap();
+        fs::create_dir_all(data.join("models")).unwrap();
+        fs::create_dir_all(install.join("versions/1.0.0")).unwrap();
+        fs::write(install.join("versions/1.0.0/wordink"), b"old").unwrap();
+        symlink("versions/1.0.0", install.join("current")).unwrap();
+        let staging = install.join("wordink.staging");
         fs::write(&staging, b"new").unwrap();
-        activate(&root, "1.1.0", &staging).unwrap();
-        assert!(root.join("settings.json").exists());
-        assert!(root.join("models").is_dir());
-        assert!(!root.join("settings.json").starts_with(root.join("versions")));
+        activate(&install, "1.1.0", &staging).unwrap();
+        assert!(data.join("settings.json").exists());
+        assert!(data.join("models").is_dir());
+        assert!(!install.join("versions").join("1.1.0").join("settings.json").exists());
         let _ = fs::remove_dir_all(root);
     }
 
