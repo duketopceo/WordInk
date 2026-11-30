@@ -36,4 +36,4 @@ Packages: [$WORDINK_ASSET_DEB_AMD64]($base/$WORDINK_ASSET_DEB_AMD64),
 The other assets on this release (\`wordink-*\` executables and archives, \`install.*\`, \`stable.json\`, \`dev.json\`, \`SHA256SUMS\`) are for the in-app updater and verified installs.
 
 MD
-printf '%s\n' "$body"
+printf '%s\n' "$body" || test $? -eq 141
