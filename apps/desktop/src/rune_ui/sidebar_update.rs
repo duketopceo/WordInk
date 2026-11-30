@@ -29,7 +29,7 @@ pub(super) fn control(ui: &Ui, p: Paint) -> Option<El> {
             Some(DesktopUpdateStatus::ReadyToRestart)
         );
         col()
-            .key("sidebar-update-control")
+            .key("sidebar-update-stack")
             .gap(6.0)
             .pl(6.0)
             .children(ready.then(|| {
@@ -41,7 +41,7 @@ pub(super) fn control(ui: &Ui, p: Paint) -> Option<El> {
             }))
             .child(
                 row()
-                    .key("sidebar-update-row")
+                    .key("sidebar-update-control")
                     .gap(8.0)
                     .center_y()
                     .child(controls::status_dot(p.accent()))
