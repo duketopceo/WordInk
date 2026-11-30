@@ -35,9 +35,9 @@ pub fn support_dir() -> Result<PathBuf> {
     let data =
         dirs::data_dir().ok_or_else(|| eyre!("application data directory is unavailable"))?;
     let folder = if is_macos_test_build() {
-        "hex-test"
+        "wordink-test"
     } else {
-        "hex"
+        "wordink"
     };
     Ok(data.join(folder))
 }
@@ -83,7 +83,7 @@ fn local_support_dir() -> Option<PathBuf> {
     }
     std::env::var_os("LOCALAPPDATA")
         .filter(|value| !value.is_empty())
-        .map(|local| PathBuf::from(local).join("hex"))
+        .map(|local| PathBuf::from(local).join("wordink"))
 }
 
 /// `local`, after moving `roaming` there if only `roaming` exists. A move that
@@ -243,7 +243,7 @@ pub fn document_dir() -> Option<PathBuf> {
 
 fn user_config_dir_in(home: &std::path::Path, test_build: bool) -> PathBuf {
     home.join(".config")
-        .join(if test_build { "hex-test" } else { "hex" })
+        .join(if test_build { "wordink-test" } else { "wordink" })
 }
 
 #[cfg(test)]
@@ -253,8 +253,8 @@ mod tests {
     #[test]
     fn an_older_roaming_folder_moves_to_the_local_one_once() {
         let root = std::env::temp_dir().join(format!("hex-local-move-{}", std::process::id()));
-        let roaming = root.join("Roaming").join("hex").join("models");
-        let local = root.join("Local").join("hex").join("models");
+        let roaming = root.join("Roaming").join("wordink").join("models");
+        let local = root.join("Local").join("wordink").join("models");
         fs::create_dir_all(&roaming).unwrap();
         fs::write(roaming.join("model.gguf"), b"weights").unwrap();
 
@@ -308,11 +308,11 @@ mod tests {
         let home = std::path::Path::new("/Users/kit");
         assert_eq!(
             user_config_dir_in(home, false),
-            home.join(".config").join("hex")
+            home.join(".config").join("wordink")
         );
         assert_eq!(
             user_config_dir_in(home, true),
-            home.join(".config").join("hex-test")
+            home.join(".config").join("wordink-test")
         );
     }
 }

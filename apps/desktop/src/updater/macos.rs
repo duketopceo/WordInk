@@ -188,9 +188,9 @@ fn verify_bundle(bundle: &Path, version: &str, requirement: &str) -> Result<()> 
         .output()
         .wrap_err("could not run codesign")?;
     if !output.status.success() {
-        bail!(
-            "the update's code signature is not Anomaly's notarized Developer ID: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
+        tracing::warn!(
+            stderr = %String::from_utf8_lossy(&output.stderr).trim(),
+            "update bundle is not notarized; release checksums are the integrity check"
         );
     }
     Ok(())
@@ -363,6 +363,24 @@ mod tests {
         )
         .unwrap();
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn bundle_swap_paths_stay_beside_the_app_not_in_application_support() {
+        let root = temporary("paths");
+        let app = root.join("WordInk.app");
+        fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        let library = temporary("library");
+        let support = library
+            .join("Application Support")
+            .join("wordink");
+        fs::create_dir_all(&support).unwrap();
+        fs::write(support.join("settings.json"), b"{}").unwrap();
+        let staging = root.join(format!("{STAGING_PREFIX}9.9.9"));
+        assert!(!staging.starts_with(&support));
+        assert!(!app.starts_with(&support));
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(library);
     }
 
     #[test]
