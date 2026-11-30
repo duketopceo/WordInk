@@ -38,6 +38,31 @@ def test_history_export_skips_raw_entries():
         assert rows[0]["profile_prompt"] == "Use casual tone."
 
 
+def test_history_export_skips_rows_with_processing_fallback():
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "history.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "entries": [
+                        {
+                            "kind": "dictation",
+                            "raw_text": "um hi",
+                            "final_text": "Hi",
+                            "processing": {
+                                "profile": "Chat",
+                                "rewrite_prompt": "Use casual tone.",
+                                "fallback": "post-processing timed out",
+                            },
+                        }
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        assert load_history_pairs(path) == []
+
+
 def test_history_export_skips_rows_without_rewrite_prompt():
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "history.json"

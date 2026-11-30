@@ -207,12 +207,21 @@ impl HistoryEntry {
     }
 
     fn text_bytes(&self) -> usize {
+        let rewrite_prompt_bytes = |processing: Option<&HistoryProcessing>| {
+            processing
+                .and_then(|processing| processing.rewrite_prompt.as_deref())
+                .map(str::len)
+                .unwrap_or(0)
+        };
         self.raw_text.len()
             + self.final_text.len()
+            + rewrite_prompt_bytes(self.processing.as_ref())
             + self
                 .versions
                 .iter()
-                .map(HistoryVersion::text_bytes)
+                .map(|version| {
+                    version.text_bytes() + rewrite_prompt_bytes(version.processing.as_ref())
+                })
                 .sum::<usize>()
     }
 
@@ -1451,6 +1460,18 @@ mod tests {
         let oversized = "x".repeat(MAX_TEXT_BYTES + 100);
         let id = store.record(draft(&oversized), 9_999_999).unwrap().unwrap();
         assert_eq!(store.entry(id).unwrap().final_text.len(), MAX_TEXT_BYTES);
+    }
+
+    #[test]
+    fn text_bytes_counts_retained_rewrite_prompt() {
+        let mut entry = draft("one");
+        entry.processing = Some(HistoryProcessing {
+            profile: "Chat".into(),
+            latency_ms: 1,
+            rewrite_prompt: Some("rewrite instructions".into()),
+            fallback: None,
+        });
+        assert!(entry.text_bytes() > entry.raw_text.len() + entry.final_text.len());
     }
 
     #[test]

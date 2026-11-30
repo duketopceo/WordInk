@@ -363,7 +363,17 @@ impl VoiceEvent {
     fn without_words(&self) -> Self {
         let mut event = self.clone();
         match &mut event {
-            Self::Transcript { text, .. } | Self::Dictation { text, .. } => text.clear(),
+            Self::Transcript { text, .. } => text.clear(),
+            Self::Dictation {
+                text,
+                processing,
+                ..
+            } => {
+                text.clear();
+                if let Some(processing) = processing {
+                    processing.rewrite_prompt = None;
+                }
+            }
             Self::Command { heard, .. } => heard.clear(),
             _ => {}
         }
@@ -655,6 +665,40 @@ mod tests {
                 ..
             } if profile == "slack" && prompt == "Fix it." && fallback == "deadline exceeded"
         ));
+    }
+
+    #[test]
+    fn without_words_clears_dictation_text_and_rewrite_prompt() {
+        let event = VoiceEvent::Dictation {
+            timestamp_ms: 1,
+            phase: DictationPhase::Pasted,
+            text: "secret transcript".into(),
+            processing: Some(DictationProcessing {
+                profile: "Chat".into(),
+                latency_ms: 12,
+                rewrite_prompt: Some("Fix punctuation.".into()),
+                fallback: None,
+            }),
+            reason: None,
+        };
+        let stripped = event.without_words();
+        assert!(matches!(
+            stripped,
+            VoiceEvent::Dictation {
+                text,
+                processing: Some(DictationProcessing {
+                    rewrite_prompt: None,
+                    profile,
+                    ..
+                }),
+                ..
+            } if text.is_empty() && profile == "Chat"
+        ));
+        assert_eq!(event.text, "secret transcript");
+        assert_eq!(
+            event.processing.as_ref().unwrap().rewrite_prompt.as_deref(),
+            Some("Fix punctuation.")
+        );
     }
 
     #[test]

@@ -30,6 +30,8 @@ def load_history_pairs(path: Path) -> list[dict]:
         if not raw or not final or raw == final:
             continue
         processing = entry.get("processing") or {}
+        if (processing.get("fallback") or "").strip():
+            continue
         profile_prompt = (
             (entry.get("profile_prompt") or "").strip()
             or (processing.get("rewrite_prompt") or "").strip()
