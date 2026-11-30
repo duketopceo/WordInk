@@ -690,10 +690,8 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for BridgeLayer {
             subsystem_of(meta.target()),
             meta.level().as_str().to_ascii_lowercase()
         );
-        let mut fields: Vec<(&str, Value)> = vec![(
-            "module",
-            Value::String(module_of(meta.target()).to_owned()),
-        )];
+        let mut fields: Vec<(&str, Value)> =
+            vec![("module", Value::String(module_of(meta.target()).to_owned()))];
         fields.extend(
             visitor
                 .fields

@@ -1279,7 +1279,10 @@ mod tests {
         assert!(desktop_entry("/opt/hex", false).contains("\nExec=\"/opt/hex\"\n"));
         assert!(!desktop_entry("/opt/hex", false).contains("NoDisplay"));
         assert!(desktop_entry("/opt/hex", true).contains("\nNoDisplay=true\n"));
-        assert!(desktop_entry("/opt/hex", false).contains("\nStartupWMClass=io.github.duketopceo.wordink\n"));
+        assert!(
+            desktop_entry("/opt/hex", false)
+                .contains("\nStartupWMClass=io.github.duketopceo.wordink\n")
+        );
     }
 
     #[test]
@@ -1318,7 +1321,10 @@ mod tests {
         .unwrap();
         entries.tidy().unwrap();
         let named = std::fs::read_to_string(entries.entry()).unwrap();
-        assert!(named.contains("\nIcon=io.github.duketopceo.wordink\n"), "{named}");
+        assert!(
+            named.contains("\nIcon=io.github.duketopceo.wordink\n"),
+            "{named}"
+        );
         assert!(desktop_entry("/opt/hex", false).contains("\nIcon=io.github.duketopceo.wordink\n"));
         // Someone else's entry keeps its icon.
         std::fs::write(entries.entry(), "[Desktop Entry]\nIcon=mine\n").unwrap();

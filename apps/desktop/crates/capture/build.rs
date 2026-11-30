@@ -134,10 +134,7 @@ fn resolve_helper_plist(custom: PathBuf) -> PathBuf {
         if custom.is_file() {
             return custom;
         }
-        panic!(
-            "SCRAWL_HELPER_PLIST does not exist: {}",
-            custom.display()
-        );
+        panic!("SCRAWL_HELPER_PLIST does not exist: {}", custom.display());
     }
     let manifest_dir = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let desktop_root = manifest_dir

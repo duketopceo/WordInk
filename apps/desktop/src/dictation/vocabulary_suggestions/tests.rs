@@ -10,6 +10,7 @@ fn rule(phrase: &str, output: &str) -> TextReplacement {
 
 fn entry(raw: &str, final_text: &str) -> HistoryEntry {
     HistoryEntry {
+        cancelled: false,
         id: 0,
         timestamp_ms: 0,
         kind: HistoryKind::Dictation,

@@ -1014,8 +1014,10 @@ impl Attempt {
 /// line can never carry anything else.
 fn header_text(response: &ureq::http::Response<ureq::Body>, name: &str) -> Option<String> {
     let value = response.headers().get(name)?.to_str().ok()?.trim();
-    (!value.is_empty() && value.len() <= 120 && value.bytes().all(|b| b.is_ascii_graphic() || b == b' '))
-        .then(|| value.to_owned())
+    (!value.is_empty()
+        && value.len() <= 120
+        && value.bytes().all(|b| b.is_ascii_graphic() || b == b' '))
+    .then(|| value.to_owned())
 }
 
 /// `POST`s `body` and reads the JSON reply. `attempt` learns the status and
@@ -1037,8 +1039,8 @@ fn post(
     let reading = Instant::now();
     let status = response.status().as_u16();
     attempt.status = Some(status);
-    attempt.request_id = header_text(&response, "request-id")
-        .or_else(|| header_text(&response, "x-request-id"));
+    attempt.request_id =
+        header_text(&response, "request-id").or_else(|| header_text(&response, "x-request-id"));
     attempt.generation_id = header_text(&response, "x-generation-id");
     attempt.routed_provider = header_text(&response, "x-provider-name");
     if status >= 400 {
@@ -1055,7 +1057,10 @@ fn post(
     if let Some(error) = openrouter::parse_error(&text) {
         tracing::debug!(code = error.code, "the provider replied with an error body");
         return Err(status_error(
-            error.code.and_then(|code| u16::try_from(code).ok()).unwrap_or(502),
+            error
+                .code
+                .and_then(|code| u16::try_from(code).ok())
+                .unwrap_or(502),
         ));
     }
     serde_json::from_str(&text).map_err(|_| CloudError::BadReply)
@@ -1338,13 +1343,12 @@ pub fn transcribe_call_with(
 ) -> Result<Sent, CloudError> {
     // The transcription endpoint is sent WAV only (see
     // `transcribe_openrouter_stt`), so there is no FLAC to fall back from.
-    let format = if call.kind == openrouter::Kind::Transcription
-        && call.provider == Provider::OpenRouter
-    {
-        UploadFormat::Wav
-    } else {
-        call.provider.upload_format()
-    };
+    let format =
+        if call.kind == openrouter::Kind::Transcription && call.provider == Provider::OpenRouter {
+            UploadFormat::Wav
+        } else {
+            call.provider.upload_format()
+        };
     let started = Instant::now();
     let first = send_as(call, samples, format, attempt);
     let result = match first {
@@ -1744,7 +1748,10 @@ pub fn meeting_route() -> Option<Provider> {
     if let Some(forced) = MEETING_ROUTE_OVERRIDE.with(std::cell::Cell::get) {
         return forced;
     }
-    route_meeting(meeting_chosen().choice, cached_key(Provider::Groq).is_some())
+    route_meeting(
+        meeting_chosen().choice,
+        cached_key(Provider::Groq).is_some(),
+    )
 }
 
 #[cfg(test)]
@@ -2272,8 +2279,16 @@ mod tests {
             (503, "Groq is unavailable"),
         ] {
             let (url, _received) = mock(status, "{}");
-            let error = transcribe_at(&url, "k", "m", None, &speech(), UploadFormat::Wav, &mut Attempt::default())
-                .unwrap_err();
+            let error = transcribe_at(
+                &url,
+                "k",
+                "m",
+                None,
+                &speech(),
+                UploadFormat::Wav,
+                &mut Attempt::default(),
+            )
+            .unwrap_err();
             assert_eq!(error.message(Provider::Groq), expected, "HTTP {status}");
         }
     }
@@ -2286,8 +2301,16 @@ mod tests {
             .unwrap()
             .port();
         let url = format!("http://127.0.0.1:{port}/x");
-        let error = transcribe_at(&url, "k", "m", None, &speech(), UploadFormat::Wav, &mut Attempt::default())
-            .unwrap_err();
+        let error = transcribe_at(
+            &url,
+            "k",
+            "m",
+            None,
+            &speech(),
+            UploadFormat::Wav,
+            &mut Attempt::default(),
+        )
+        .unwrap_err();
         assert_eq!(error.message(Provider::Groq), "can't reach Groq");
     }
 

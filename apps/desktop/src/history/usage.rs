@@ -260,7 +260,12 @@ pub fn latency_line(row: &ModelLatency) -> String {
     if row.dictations > 0 {
         parts.push(format!("{} samples", row.dictations));
     }
-    format!("{} \u{b7} {}: {}", row.provider, row.model, parts.join(", "))
+    format!(
+        "{} \u{b7} {}: {}",
+        row.provider,
+        row.model,
+        parts.join(", ")
+    )
 }
 
 /// The personal numbers of one window: the dictations themselves, not just
@@ -307,7 +312,13 @@ pub fn dictation_stats<'a>(
         .into_iter()
         .filter(|entry| entry.timestamp_ms >= since_ms)
         .collect();
-    let history = stats::summarize(entries.iter().copied(), today, day_of);
+    let history = stats::summarize(
+        entries.iter().copied(),
+        today,
+        day_of,
+        |timestamp| hour_of(timestamp) as usize,
+        crate::app_settings::DEFAULT_TYPING_WPM,
+    );
     let mut stats = DictationStats::default();
     let mut hours = [0_u64; 24];
     let mut latency: Vec<Engine> = Vec::new();
@@ -552,6 +563,7 @@ mod tests {
 
     fn entry(id: u64, age_ms: u64, usage: Option<(&str, &str, f64, u32, f64)>) -> HistoryEntry {
         HistoryEntry {
+            cancelled: false,
             id,
             timestamp_ms: NOW - age_ms,
             kind: HistoryKind::Dictation,
@@ -897,7 +909,11 @@ mod tests {
     fn percentiles_interpolate_and_handle_small_samples() {
         assert_eq!(percentile(&[], 50.0), None, "no samples, no answer");
         assert_eq!(percentile(&[700], 50.0), Some(700));
-        assert_eq!(percentile(&[700], 95.0), Some(700), "one sample is every percentile");
+        assert_eq!(
+            percentile(&[700], 95.0),
+            Some(700),
+            "one sample is every percentile"
+        );
         // Odd count: the middle sample.
         assert_eq!(percentile(&[100, 300, 200_000], 50.0), Some(300));
         assert_eq!(percentile(&[1, 2, 3, 4, 5], 50.0), Some(3));
@@ -916,7 +932,10 @@ mod tests {
 
     #[test]
     fn the_real_time_factor_is_transcription_time_over_audio_time() {
-        assert_eq!(real_time_factor(4_400, 60_000).map(|f| (f * 1000.0).round()), Some(73.0));
+        assert_eq!(
+            real_time_factor(4_400, 60_000).map(|f| (f * 1000.0).round()),
+            Some(73.0)
+        );
         assert_eq!(real_time_factor(3_000, 3_000), Some(1.0));
         assert_eq!(real_time_factor(500, 0), None, "no audio, no factor");
         assert_eq!(real_time_factor(0, 1_000), Some(0.0));
@@ -960,19 +979,62 @@ mod tests {
             usage.cost_usd = usage.audio_seconds * 0.10 / 3600.0;
         }
         let requests = [
-            request(1_000, "openrouter", "microsoft/mai-transcribe-2", true, 4_000, 5_000, Some(0.0001)),
-            request(2_000, "openrouter", "microsoft/mai-transcribe-2", true, 6_000, 5_000, Some(0.0001)),
-            request(3_000, "openrouter", "microsoft/mai-transcribe-2", true, 5_000, 10_000, Some(0.0003)),
-            request(4_000, "openrouter", "microsoft/mai-transcribe-2", false, 900, 5_000, None),
+            request(
+                1_000,
+                "openrouter",
+                "microsoft/mai-transcribe-2",
+                true,
+                4_000,
+                5_000,
+                Some(0.0001),
+            ),
+            request(
+                2_000,
+                "openrouter",
+                "microsoft/mai-transcribe-2",
+                true,
+                6_000,
+                5_000,
+                Some(0.0001),
+            ),
+            request(
+                3_000,
+                "openrouter",
+                "microsoft/mai-transcribe-2",
+                true,
+                5_000,
+                10_000,
+                Some(0.0003),
+            ),
+            request(
+                4_000,
+                "openrouter",
+                "microsoft/mai-transcribe-2",
+                false,
+                900,
+                5_000,
+                None,
+            ),
             // A meeting chunk does not count against dictation.
             RequestRecord {
                 origin: crate::transcription::cloud::request_log::Origin::Meeting,
-                ..request(5_000, "openrouter", "microsoft/mai-transcribe-2", false, 1, 1, None)
+                ..request(
+                    5_000,
+                    "openrouter",
+                    "microsoft/mai-transcribe-2",
+                    false,
+                    1,
+                    1,
+                    None,
+                )
             },
         ];
         let stats = dictation_stats(&entries, &requests, 0, 20_000, utc_day, utc_hour);
         let row = &stats.latency[0];
-        assert_eq!((row.provider.as_str(), row.model.as_str()), ("openrouter", "microsoft/mai-transcribe-2"));
+        assert_eq!(
+            (row.provider.as_str(), row.model.as_str()),
+            ("openrouter", "microsoft/mai-transcribe-2")
+        );
         assert_eq!(row.dictations, 3);
         assert_eq!((row.p50_ms, row.p95_ms), (Some(5_000), Some(5_900)));
         assert_eq!(row.average_ms, 5_000);
@@ -983,8 +1045,15 @@ mod tests {
         assert!((row.cost_per_hour.unwrap() - 0.10).abs() < 1e-9);
         // Local models make no requests: no error rate, and nothing paid.
         let local = dictation_stats(&habits(), &[], 0, 20_000, utc_day, utc_hour);
-        let parakeet = local.latency.iter().find(|r| r.provider == "local").unwrap();
-        assert_eq!((parakeet.error_rate(), parakeet.cost_per_hour), (None, None));
+        let parakeet = local
+            .latency
+            .iter()
+            .find(|r| r.provider == "local")
+            .unwrap();
+        assert_eq!(
+            (parakeet.error_rate(), parakeet.cost_per_hour),
+            (None, None)
+        );
     }
 
     #[test]
@@ -998,15 +1067,40 @@ mod tests {
         let requests = [request(1, "openai", "whisper-1", false, 100, 1_000, None)];
         let stats = dictation_stats(&entries, &requests, 0, 20_000, utc_day, utc_hour);
         let order: Vec<_> = stats.latency.iter().map(|r| r.provider.as_str()).collect();
-        assert_eq!(order, ["groq", "openrouter", "openai"], "no timing sorts last");
+        assert_eq!(
+            order,
+            ["groq", "openrouter", "openai"],
+            "no timing sorts last"
+        );
         let failed = &stats.latency[2];
-        assert_eq!((failed.p50_ms, failed.dictations, failed.failed), (None, 0, 1));
+        assert_eq!(
+            (failed.p50_ms, failed.dictations, failed.failed),
+            (None, 0, 1)
+        );
         assert_eq!(failed.error_rate(), Some(1.0));
         // Requests before the window do not count.
-        let old = dictation_stats(&entries, &requests, 20_000 * DAY + 13 * 3_600_000, 20_000, utc_day, utc_hour);
+        let old = dictation_stats(
+            &entries,
+            &requests,
+            20_000 * DAY + 13 * 3_600_000,
+            20_000,
+            utc_day,
+            utc_hour,
+        );
         assert!(old.latency.is_empty());
         // Nothing at all: nothing to show.
-        assert!(dictation_stats(&Vec::<HistoryEntry>::new(), &[], 0, 20_000, utc_day, utc_hour).latency.is_empty());
+        assert!(
+            dictation_stats(
+                &Vec::<HistoryEntry>::new(),
+                &[],
+                0,
+                20_000,
+                utc_day,
+                utc_hour
+            )
+            .latency
+            .is_empty()
+        );
     }
 
     #[test]
@@ -1014,9 +1108,21 @@ mod tests {
         use crate::transcription::cloud::request_log::Origin;
         let meeting = |latency, ok| RequestRecord {
             origin: Origin::Meeting,
-            ..request(1, "openrouter", "microsoft/mai-transcribe-2", ok, latency, 8_000, Some(0.0002))
+            ..request(
+                1,
+                "openrouter",
+                "microsoft/mai-transcribe-2",
+                ok,
+                latency,
+                8_000,
+                Some(0.0002),
+            )
         };
-        let requests = [meeting(3_000, true), meeting(5_000, true), meeting(99, false)];
+        let requests = [
+            meeting(3_000, true),
+            meeting(5_000, true),
+            meeting(99, false),
+        ];
         let rows = request_latency(&requests, Some(Origin::Meeting), 0);
         assert_eq!(rows.len(), 1);
         let row = &rows[0];
@@ -1026,9 +1132,18 @@ mod tests {
         assert!(request_latency(&requests, Some(Origin::Dictation), 0).is_empty());
         assert_eq!(request_latency(&requests, None, 0).len(), 1);
         let line = latency_line(row);
-        assert!(line.starts_with("openrouter \u{b7} microsoft/mai-transcribe-2: p50 4.0 s, p95 4.9 s"), "{line}");
-        assert!(line.contains("0.50\u{d7} real time") && line.contains("33% errors (1 of 3 requests)"), "{line}");
-        assert!(line.contains("per audio hour") && line.contains("2 samples"), "{line}");
+        assert!(
+            line.starts_with("openrouter \u{b7} microsoft/mai-transcribe-2: p50 4.0 s, p95 4.9 s"),
+            "{line}"
+        );
+        assert!(
+            line.contains("0.50\u{d7} real time") && line.contains("33% errors (1 of 3 requests)"),
+            "{line}"
+        );
+        assert!(
+            line.contains("per audio hour") && line.contains("2 samples"),
+            "{line}"
+        );
     }
 
     #[test]

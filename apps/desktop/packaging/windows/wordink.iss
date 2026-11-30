@@ -16,7 +16,8 @@
 ; does.
 ;
 ; Compile with scripts/build-windows-installer.ps1, which passes:
-;   /DAppVersion=1.2.3 /DArch=x64|arm64 /DExecutable=<wordink.exe> /DOutputDir=<dir>
+;   /DAppVersion=1.2.3 /DArch=x64|arm64 /DExecutable=<wordink.exe>
+;   /DOutputDir=<dir> [/DSignedEngineDir=<dir of the signed uninst-*.e32>]
 
 #ifndef AppVersion
   #error Pass /DAppVersion=<version>
@@ -70,6 +71,18 @@ OutputBaseFilename=wordink-setup-{#AppVersion}-windows-{#Arch}
 CloseApplications=yes
 RestartApplications=no
 MinVersion=10.0
+; Setup runs from a copy of its engine that it extracts to %TEMP%, and the
+; uninstaller it writes is another copy of it. Smart App Control
+; (VerifiedAndReputableDesktop) blocks an unsigned copy ("Unable to execute
+; file in the temporary directory", error 4551), so the engine must be signed.
+; SignedUninstaller embeds a signature in it: scripts/build-windows-installer.ps1
+; compiles once with -ExtractSignedEngine to leave the unsigned engine ISCC asks
+; to have signed, and again with -SignedEngineDir pointing at the signed file.
+; Without the define (Test builds) the compile is unchanged and unsigned.
+#ifdef SignedEngineDir
+SignedUninstaller=yes
+SignedUninstallerDir="{#SignedEngineDir}"
+#endif
 
 [Tasks]
 Name: "startup"; Description: "Start WordInk when I sign in"

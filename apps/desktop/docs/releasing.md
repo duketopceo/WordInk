@@ -15,7 +15,7 @@ secret. `.github/workflows/` (Release, Deploy) and
 - **Build jobs** run repository code (cargo, build.rs, bun, makepkg, brew)
   with no environment, no secret, and no id-token, and make unsigned files.
 - **Sign and publish jobs** run in the `release` environment, and the site
-  deploy in `infra-dev` or `infra-production`. They check out only
+  deploy in `dev` or `production`. They check out only
   `.github/release/` (sparse checkout), and run only those scripts and
   SHA-pinned actions, on artifacts they treat as data. They never build,
   install dependencies, or run repository code or the artifacts. The one
@@ -29,7 +29,7 @@ secret. `.github/workflows/` (Release, Deploy) and
   nothing swapped in between jobs is signed or published.
 
 ```ts
-Release (push to dev: dev channel; workflow_dispatch: ref + channel check | dev | stable (from production))
+Release (push to dev: dev channel; workflow_dispatch on dev: channel check | dev | stable)
 ├─ plan                     .github/release/plan.sh: version, channel, tag, notes
 ├─ build                    build-desktop.yml: Linux x64 + ARM64 (Ubuntu 24.04) executables, .deb,  [build]
 │                           .rpm (installed and run on Ubuntu and Fedora); Windows x64 + ARM64
@@ -37,7 +37,11 @@ Release (push to dev: dev channel; workflow_dispatch: ref + channel check | dev 
 ├─ sign-macos               Developer ID inside-out, notarize + staple, ZIP + DMG (sign-macos.sh)     [release]
 ├─ verify-macos             validate-app.sh, Gatekeeper, updater requirement, launch                 [build]
 ├─ sign-windows             Azure Artifact Signing of both hex.exe, Authenticode check                [release]
-├─ installers               windows-installers.yml: Setup.exe around them, tested on x64 + ARM64      [build]
+├─ setup-engine             windows-setup-engine.yml (signed runs): the unsigned setup engine      [build]
+│                           ISCC asks to sign
+├─ sign-windows-engine      Azure Artifact Signing of that setup engine (Smart App Control)            [release]
+├─ installers               windows-installers.yml: Setup.exe around them + the signed engine,        [build]
+│                           tested on x64 + ARM64
 ├─ sign-windows-installers  Azure Artifact Signing of both Setup.exe                                  [release]
 ├─ check-linux, -macos,     stable, check: the full suites on the candidate (check-<os>.yml, called   [build]
 │  -windows                 here; pull requests only compile, dev pushes run no checks)
@@ -55,9 +59,8 @@ Release (push to dev: dev channel; workflow_dispatch: ref + channel check | dev 
 ```
 
 Without a platform's signing values, dev and check runs go on without that
-platform (the summary says so); stable fails. The site is no longer deployed
-by Release: after a stable release, run **Site** with `mode: production` from
-`production`.
+platform (the summary says so); stable fails. To deploy the site after a
+stable release, run **Deploy** (`deploy.yml`) from `production`.
 
 ### Signing values (`release` environment)
 
@@ -90,18 +93,17 @@ Repository admins can still change rulesets.
 The service authorizes the publish jobs by their GitHub OIDC token alone:
 `registry/hex.json` in `anomalyco/release` admits repository `anomalyco/hex`
 (by name and id) and workflow `.github/workflows/release.yml` running
-from the same ref it was triggered on, for artifact `desktop` on both the dev
-and production services, as two publishers:
+from `dev` in the `release` environment. The production service has one Hex
+publisher for artifact `desktop`:
 
 ```ts
-release  refs/heads/production                   channels stable, beta
-release  refs/heads/dev                            channel  dev
+release  refs/heads/dev  channels dev, stable, beta
 ```
 
 Like OpenCode, every run uses one environment, `release`, with no required
-reviewer (every push to `dev` publishes); its deployment policy admits `dev`
-and `production`. The registry ties channels to refs, so a
-build of `dev` can never publish to `stable`. No key or secret publishes:
+reviewer; its deployment policy admits only the `dev` branch. The Release
+planner sends pushes to the dev channel; stable requires an explicit dispatch.
+The registry reserves beta for future use. No key or secret publishes:
 only the `publish`, `record-aur`, and `record-brew` jobs present an OIDC
 token, and the Windows signing jobs one for Azure.
 
@@ -111,9 +113,12 @@ production site.
 
 | Environment | Branches | Reviewers | Used by | AWS role |
 | --- | --- | --- | --- | --- |
-| `release` | `dev`, `production` | none | Release sign and publish jobs, aur-check | `role/github/hex-release` |
-| `infra-dev` | `dev` | none | Deploy, from `dev` | `role/github/hex-infra-dev` |
-| `infra-production` | `production` | none | Deploy, from `production` | `role/github/hex-infra-production` |
+| `release` | `dev` | none | Release sign and publish jobs, aur-check | `role/github/hex-release` |
+| `dev` | `dev` | none | Deploy, from `dev` | `role/github/hex-dev` |
+| `production` | `production` | none | Deploy, from `production` | `role/github/hex-production` |
+
+`release` signs and ships builds; `dev` and `production` hold everything the
+repo runs in that stage.
 
 `publish` uploads each file under its own name with its SHA-256 (files over
 95 MiB in 90 MiB parts), then posts the release naming each target by file
@@ -176,12 +181,12 @@ secrets; the `homebrew` job pushes that verified file with the tap deploy key
   Windows targets (the run summary says so); Linux needs no signing. It
   publishes only the release: no GitHub release, AUR, Homebrew, Nix record,
   or site deploy. Publishing a dev build is not a release: it leaves
-  `production`, the stable channel, and the release freeze alone. Installs on
+  `production` and the stable channel alone. Installs on
   the Dev channel check every 10 minutes and when the window opens or gains
   focus (at most once a minute), so a push reaches them within minutes of its
   run finishing.
-- `stable`, dispatched from `production` (`gh workflow run release.yml
-  --ref production -f channel=stable`), publishes the crate
+- `stable`, dispatched from `dev` (`gh workflow run release.yml
+  --ref dev -f channel=stable`), publishes the crate
   version from `Cargo.toml` to `https://anoma.ly/release`, the AUR, and
   Homebrew. It needs every platform signed and `docs/releases/<version>.md`,
   and refuses a version already tagged `v<version>` or `app-v<version>`.
@@ -199,39 +204,67 @@ the same OIDC identity.
 
 ## Cutting a release
 
-Work lands on `dev`. `production` holds what was released and moves only by a
-fast-forward from `dev`; nobody commits to it directly, and its ruleset
-refuses force pushes and deletion.
+Publish from `dev`. `production` is for site deploys only and moves by
+fast-forward from `dev`.
 
-1. Bump `version` in `Cargo.toml` (and `Cargo.lock`), add
-   `docs/releases/<version>.md`, push to `dev`. Run
-   `scripts/check-onboarding.sh` on that commit and give Dax its result and
-   scene images with the go/no-go; stable releases need his explicit go-ahead.
-2. Let the push to `dev` publish its dev-channel build
-   (`https://anoma.ly/release/hex/desktop/dev.json`) and try it on an install
-   set to the Dev update channel.
-3. Fast-forward `production` to that commit (`git push origin
-   <commit>:production`, which refuses anything but a fast-forward; the
-   "release boundary" ruleset lets only Dax push it directly, others open a
-   pull request), then run Release from `production` with `channel: stable`
-   (its default `ref`). Stable runs refuse any other branch. The run tags
-   `v<version>` itself at the end; never push a release tag by hand.
-4. Bump the README version link. The site reads the release from the service
-   when it deploys.
-5. First release on the service only: set the informational item's version in
+A stable release is one Release Radar thread in `#abattoir`: the pre-flight
+and the draft notes are posted there, Kit or Dax approves there, and the
+announcement closes it. Steps 1 and 2 need no one's go-ahead and publish
+nothing; nothing after them starts before the approval in step 3.
+
+```ts
+Release Radar (one #abattoir thread per stable release)
+├─ 1 pre-flight   Release, channel: check, on the tip of dev        publishes nothing
+├─ 2 draft        prep PR: version bump + docs/releases/<version>.md
+├─ 3 approve      check run, onboarding scenes, and notes in the thread → go from Kit or Dax
+├─ 4 release      merge the prep PR → Release, channel: stable → tag v<version>
+├─ 5 site         fast-forward production → Deploy → download buttons and /hex/changelog
+└─ 6 announce     the thread gets the changelog and GitHub release links
+```
+
+1. Pre-flight. Dispatch Release on `dev` with `channel: check`
+   (`gh workflow run release.yml --ref dev -f channel=check`). It builds,
+   signs, and verifies every platform, runs the full Linux, macOS, and
+   Windows suites and the onboarding gate (`scripts/check-onboarding.sh`),
+   and publishes nothing. Every push to `dev` has already published its
+   dev-channel build (`https://anoma.ly/release/hex/desktop/dev.json`), so
+   installs on the Dev update channel are running the candidate.
+2. Draft. Open the prep pull request: bump `version` in `Cargo.toml` (and
+   `Cargo.lock`) and add `docs/releases/<version>.md`. That file is the
+   release's notes everywhere: the GitHub release's body and the release's
+   entry on `https://anoma.ly/hex/changelog`
+   (`site/src/changelog.ts`: a `## Hex <version>` title, `###` sections such
+   as new, labs, and fixes, bullets, and `>` callouts for upgrade notes).
+3. Approve. Post the check run, the onboarding result with its scene images,
+   and the prep pull request in the release's `#abattoir` thread. A stable
+   release needs an explicit go there from Kit or Dax.
+4. Release. Merge the prep pull request, confirm it is the tip of `dev`, and
+   dispatch Release on `dev` with `channel: stable`
+   (`gh workflow run release.yml --ref dev -f channel=stable`); check the
+   run's SHA. It runs the suites and the onboarding gate again on that commit,
+   and after publishing tags it `v<version>`.
+5. Site. Fast-forward `production` to the released commit. Deploy rebuilds
+   the site there: the download buttons read the new stable release from the
+   service, and `/hex/changelog` gains the release from its notes file, with
+   nothing to edit by hand. `README.md` links the version-less
+   `/hex/download/<target>` routes, so it needs no bump. `docs/releases/` is
+   not a site deploy path: dispatch Deploy on `production` when the
+   fast-forward brought no `site/` change.
+6. Announce. Reply in the thread with
+   `https://anoma.ly/hex/changelog#<version>` and the GitHub release once the
+   site shows the release.
+7. First release on the service only: set the informational item's version in
    `packaging/macos/legacy-appcast.xml` (a 2.4.0 / build 20400 placeholder) to
    the release, push it, deploy the old hosts' redirect, and publish the
    item for 2.3.1 Macs (both below, "Transition from Kit's hosting").
 
-The first Anomaly-signed macOS release also changes the bundle ID to
-`anomaly.hex` (docs/plans/macos-signing.md). Its notes must tell Mac users
-that macOS sees a new app: grant Microphone, Accessibility, and (for
-meetings) Screen & System Audio Recording once more, removing any
-stale Hex entry in System Settings first; turn Launch at login on again; and
-point `DisableUpdates` profiles at `anomaly.hex`. Settings, history, and
-models do not carry over from 2.3.1 on any OS: 2.3.1 kept them in
-`voice-control`, and Hex now reads only `hex` and imports nothing. Decide how
-2.3.1 installs reach it first (same doc, "Existing installs").
+The Anomaly-signed macOS bundle uses `anomaly.hex` (SDK helper
+`anomaly.hex.service`, virtual microphone driver `anomaly.hex.microphone.driver`,
+test build `anomaly.hex.test`). Compared to 2.3.1 (`com.kitlangton.hex2`),
+macOS treats `anomaly.hex` as a new app (fresh Microphone, Accessibility,
+Screen & System Audio Recording, Launch at login, and `DisableUpdates`
+managed-preference domain), while settings, history, and models live in `hex`
+(2.3.1's `voice-control` is not imported).
 
 Versions are display text and never compared: each channel has one current
 release, which installs follow.
@@ -250,6 +283,7 @@ cloudflare.config.ts (cf deploy --prebuilt --mode <mode>, from CI only)
 https://anoma.ly/hex/                      the site; downloads read the service's stable manifest at build time
 ├─ download/dev                            302 to the dev channel's macos-arm64-dmg, read per request
 ├─ dev                                     the dev builds' changelog, rendered per request from the dev-notes branch
+├─ changelog                               the stable changelog, built with the site from docs/releases/<X.Y.Z>.md
 ├─ install-linux.sh, install-windows.ps1   the installers, copied from .github/release/ at build time
 └─ files/                                  the one owner of every release file (below)
    ├─ install-linux.sh, install-windows.ps1, appcast.xml   built and served with the site
@@ -277,23 +311,19 @@ compatibility flag for that fetch to reach it. A DMG install updates itself
 from the dev channel because it was built for that channel; installs from
 the stable link switch in Settings › General › Update channel, after
 confirming the switch.
-The route ships with the Worker, so it is live on production only after a
-production site deploy of a commit that has it: the next stable Release, or
-Deploy dispatched from `production` once `production`
-contains it. Both move or deploy `production`, which the release freeze
-forbids, so until the freeze lifts the link works only on dev
-(`https://dev.anoma.ly/hex/download/dev`, which reads the dev service).
+The route ships with the Worker, so it goes live on each site when Deploy
+deploys a commit that contains it.
 
 Deploys run only from CI (`.github/workflows/deploy.yml`, Deploy): a push to
-`dev` that touches `site/` deploys dev, and a push to or dispatch from
-`production` (after a stable release) deploys production; the mode always
+`dev` or `production` that touches a site deploy path deploys that site.
+Deploy can also be dispatched from either branch; the mode always
 follows the branch. Deploy is split like Release:
 
 ```ts
 Deploy (mode = branch: dev | production)
 ├─ build    bun install + site/scripts/build.ts --mode <mode>, no environment or secret;   [build]
 │           uploads site/.cloudflare/output (Build Output) with its SHA256SUMS digest
-├─ deploy   sparse checkout of .github/release/; npm ci the pinned cf CLI; verify the     [infra-<mode>]
+├─ deploy   sparse checkout of .github/release/; npm ci the pinned cf CLI; verify the           [<mode>]
 │           artifact's digest; mint a 15-minute Cloudflare token; deploy-site.sh <mode>
 └─ verify   the live site answers 200 and bun run check:downloads, no secret               [build]
 ```
@@ -320,7 +350,7 @@ the Worker reads and never writes.
 
 One short-lived token, minted per deploy:
 
-- `deploy` runs in `infra-<mode>`, assumes `role/github/hex-infra-<mode>`
+- `deploy` runs in `<mode>`, assumes `role/github/hex-<mode>`
   (a 15-minute session, only a step output that the token step alone
   receives; cf never sees it), then runs `.github/release/cloudflare-token.sh`, which SigV4-POSTs to the
   token issuer in [anomalyco/secrets](https://github.com/anomalyco/secrets)
@@ -334,11 +364,9 @@ One short-lived token, minted per deploy:
   failure). `deploy-site.sh`'s Worker-name check still applies. Routes are
   always written on deploy, and `cf` then needs Routes Write on the zone,
   which Cloudflare does not scope per route.
-- The `production` branch (far behind `dev`) still deploys the production
-  site from `release`, reading the old long-lived `hex-site-deploy` token from
-  Secrets Manager as `hex/release/CLOUDFLARE_API_TOKEN`. Once `production` is
-  promoted and its site deploys green from `infra-production`, revoke that
-  token and drop the site permissions from the `hex.release` issuer stage.
+- Once `production` is promoted and its site deploys from the `production`
+  environment, revoke the legacy `hex-site-deploy` token and drop any
+  remaining site permissions from the `hex.release` issuer stage.
 
 ## Old clients (2.3.1 and earlier)
 
@@ -353,11 +381,14 @@ app (new updater, and on macOS a new bundle ID), so:
   `packaging/macos/legacy-appcast.xml`, served by the site build: one
   informational item that tells 2.3.1 users to download the new Hex from
   https://anoma.ly/hex (no enclosure, so Sparkle installs nothing). Edit that
-  file and push; Deploy serves it. Superseded (Kit, 2026-11-02): the 2.3.1
-  and Swift feeds offer the released ZIP itself, signed with their old Sparkle
-  key, so Install Update moves those Macs onto the new Hex
-  (docs/plans/swift-app-handoff.md, "Legacy Update"). Keep `SUPublicEDKey` in
-  `app/Info.plist`.
+  file and push; Deploy serves it. Superseded (2026-11-02): the 2.3.1
+  (`com.kitlangton.hex2`) and Swift (`com.kitlangton.Hex`) feeds offer the
+  released `Hex.app` ZIP signed with their shared EdDSA key
+  (`CFBundleVersion` >= 30300, `sparkle:minimumSystemVersion` 15.0, `arm64`),
+  so Sparkle's Install Update replaces the old app in place; once setup is
+  ready, `anomaly.hex` asks any running retired Hex bundle to quit without
+  importing Swift data. Keep `SUPublicEDKey` in `app/Info.plist`
+  (`scripts/validate-app.sh` enforces it).
 - **Windows signer:** the updater accepts only a Valid Authenticode signature
   whose signer is `AUTHENTICODE_SIGNER` in `src/updater/windows.rs` (OpenCode's
   Artifact Signing subject). Check the first Azure-signed Hex build's subject
@@ -408,8 +439,7 @@ the release service compile `https://anoma.ly/release`.
 
 Release secrets live in AWS Secrets Manager (account `anomaly-secrets`), managed from
 [anomalyco/secrets](https://github.com/anomalyco/secrets). Jobs in the `release` environment
-(limited to `dev` and `production`; `dev` is allowed because dev-channel builds run from it,
-and no reviewer is required) assume `role/github/hex-release` with
+(limited to the `dev` branch, with no required reviewer) assume `role/github/hex-release` with
 GitHub OIDC and fetch only what they use. That role can read `hex/release/*` and the shared Apple, AUR and Homebrew
 secrets. Set a value with `bun set hex release <NAME>` in that repo.
 
@@ -425,17 +455,17 @@ jobs that run repository code.
 | Secret | Use |
 | --- | --- |
 | (none) | publishing to the release service: the job's GitHub OIDC token |
-| `hex/release/CLOUDFLARE_API_TOKEN` | old long-lived `hex-site-deploy` token, read only by the `production` branch's site deploy until `production` is promoted; then revoke it |
+| `hex/release/CLOUDFLARE_API_TOKEN` | legacy `hex-site-deploy` token; see Hosting for retirement |
 | `shared/AUR_SSH_KEY` | pushes `hex-bin`; one key for every Anomaly AUR package (`github-actions-hex-aur`) |
 | `shared/HOMEBREW_TAP_DEPLOY_KEY` | pushes `Casks/hex.rb`; one deploy key on `anomalyco/homebrew-tap` for every app (`anomaly-release`) |
 | vars `AZURE_*` | Authenticode (docs/windows-signing.md); not secrets, `azure/login` uses OIDC |
-| `shared/APPLE_SIGNING_CERTIFICATE`, `shared/APPLE_NOTARY_KEY`, vars `APPLE_NOTARY_*` | macOS signing and notarization (docs/plans/macos-signing.md) |
+| `shared/APPLE_SIGNING_CERTIFICATE`, `shared/APPLE_NOTARY_KEY`, vars `APPLE_NOTARY_*` | macOS signing and notarization (team `5NZ4Q7NXJ4`) |
 | `hex/release/RELEASE_SIGNING_KEY` | ed25519 PEM; signs each Linux executable (`<target>-sig`), public key `.github/release/linux-signing.pub` and `src/updater/linux.rs` |
 | `SPARKLE_ED_PRIVATE_KEY` | old 2.3.1 appcast key; unused, kept for old clients |
 
-`infra-dev` and `infra-production` hold no secrets. Their roles,
-`role/github/hex-infra-dev` and `role/github/hex-infra-production`, can read only their own
-empty `hex/infra-<mode>/*` folder; the site deploy only mints a 15-minute Cloudflare token for
+`dev` and `production` hold no secrets. Their roles,
+`role/github/hex-dev` and `role/github/hex-production`, can read only their own
+empty `hex/<mode>/*` folder; the site deploy only mints a 15-minute Cloudflare token for
 its own Worker from the token issuer (`.github/release/cloudflare-token.sh`).
 
 ## Linux packages

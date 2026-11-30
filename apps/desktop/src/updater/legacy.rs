@@ -17,6 +17,15 @@ use color_eyre::eyre::{Result, WrapErr};
 /// The data folder of 2.3.1 and earlier.
 const LEGACY_FOLDER: &str = "voice-control";
 
+/// Whether this executable runs from a 2.3.1 install's layout, where a
+/// Windows launch moves itself into the managed one, starts that copy and
+/// exits instead of becoming WordInk ([`take_over`]). A move that fails runs
+/// in place.
+#[cfg(target_os = "windows")]
+pub fn will_take_over() -> bool {
+    legacy_install().is_some()
+}
+
 /// Moves a legacy install into the managed layout and relaunches it from
 /// there. Returns whether the relaunched Hex took over, in which case the
 /// caller exits; on Linux a successful relaunch replaces this process and

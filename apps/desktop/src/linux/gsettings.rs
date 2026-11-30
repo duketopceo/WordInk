@@ -67,10 +67,7 @@ mod tests {
 
     #[test]
     fn gsettings_string_lists_round_trip() {
-        assert_eq!(
-            string_list("['hex', 'wordink']"),
-            ["hex", "wordink"]
-        );
+        assert_eq!(string_list("['hex', 'wordink']"), ["hex", "wordink"]);
         assert!(string_list("@as []").is_empty());
         assert_eq!(string_list_text(&["wordink"]), "['wordink']");
         assert_eq!(string_list_text(&[]), "@as []");
