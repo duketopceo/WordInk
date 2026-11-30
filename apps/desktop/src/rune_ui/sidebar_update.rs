@@ -24,19 +24,35 @@ pub(super) fn control(ui: &Ui, p: Paint) -> Option<El> {
     };
     // An available update is a state, not the screen's main action.
     action.map(|(label, action)| {
-        row()
+        let ready = matches!(
+            ui.view.as_ref().map(|view| &view.update_status),
+            Some(DesktopUpdateStatus::ReadyToRestart)
+        );
+        col()
             .key("sidebar-update-control")
-            .gap(8.0)
+            .gap(6.0)
             .pl(6.0)
-            .center_y()
-            .child(controls::status_dot(p.accent()))
-            .child(controls::button(
-                p,
-                "sidebar-update",
-                &label,
-                controls::ButtonKind::Secondary,
-                move |ui: &mut Ui, _| ui.send(Request::Desktop(action.clone())),
-            ))
+            .children(ready.then(|| {
+                text(tr("Update available"))
+                    .key("sidebar-update-available")
+                    .font(p.k.ty.small)
+                    .color(p.text())
+                    .px(0.0)
+            }))
+            .child(
+                row()
+                    .key("sidebar-update-row")
+                    .gap(8.0)
+                    .center_y()
+                    .child(controls::status_dot(p.accent()))
+                    .child(controls::button(
+                        p,
+                        "sidebar-update",
+                        &label,
+                        controls::ButtonKind::Secondary,
+                        move |ui: &mut Ui, _| ui.send(Request::Desktop(action.clone())),
+                    )),
+            )
     })
 }
 

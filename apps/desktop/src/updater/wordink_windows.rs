@@ -39,7 +39,10 @@ pub fn is_managed_install() -> bool {
 }
 
 fn digest(data: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(data))
+    Sha256::digest(data)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn verify_sums(sums: &[u8], signature: &[u8], key: &[u8; 32]) -> Result<()> {
@@ -159,6 +162,14 @@ fn release_asset(target: &Target, version: &str) -> Result<(String, String)> {
 mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
+
+    #[test]
+    fn digest_matches_lowercase_sha256_hex() {
+        assert_eq!(
+            digest(b"wordink"),
+            "c8b821180c31ea0909cdfb036e9fbffa5110ccb7f9efb7a3e45f1358f80acd1"
+        );
+    }
 
     #[test]
     fn checksum_list_must_be_signed_by_the_expected_key() {

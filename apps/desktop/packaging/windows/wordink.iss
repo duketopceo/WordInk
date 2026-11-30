@@ -97,7 +97,7 @@ Type: dirifempty; Name: "{app}"
 // An in-app upgrade must retain the user's existing login preference.
 function ShouldConfigureStartup(): Boolean;
 begin
-  Result := ExpandConstant('{param:PRESERVESTARTUP|0}') <> '1';
+  Result := CompareStr(ExpandConstant('{param:PRESERVESTARTUP|0}'), '1') <> 0;
 end;
 
 #if Arch == "x64"
