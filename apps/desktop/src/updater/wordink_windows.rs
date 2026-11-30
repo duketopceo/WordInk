@@ -1,13 +1,11 @@
 //! Per-user WordInk Setup updates, authenticated by the signed release checksum list.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use color_eyre::eyre::{Result, WrapErr, bail, eyre};
-use sha2::{Digest, Sha256};
 
 use super::protocol::{Target, is_version_name};
-use super::wordink_release::{self, RELEASE_KEY};
+use super::wordink_release;
 
 const MAX_SETUP: u64 = 128 * 1024 * 1024;
 const REPO: &str = "https://github.com/duketopceo/WordInk/releases/download";
@@ -46,8 +44,9 @@ pub fn prepare(
     .find(|name| wordink_release::entry(&sums, name).is_ok())
     .ok_or_else(|| eyre!("the release has no signed Windows installer"))?;
     let expected = wordink_release::entry(&sums, name)?;
-    let installer = fetch(&format!("{base}/{name}"), agent_name, MAX_SETUP)?;
-    if digest(&installer) != expected {
+    let installer =
+        wordink_release::fetch_bytes(&format!("{base}/{name}"), agent_name, MAX_SETUP)?;
+    if wordink_release::digest(&installer) != expected {
         bail!("the Windows installer failed its signed checksum");
     }
     let dir = updates.join(&target.sha256);
@@ -60,39 +59,6 @@ pub fn prepare(
     }
     std::fs::rename(&partial, &final_path)?;
     Ok((final_path, expected))
-}
-
-fn digest(data: &[u8]) -> String {
-    Sha256::digest(data)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
-fn fetch(url: &str, agent_name: &str, max: u64) -> Result<Vec<u8>> {
-    let agent = crate::net::agent(url, |c| {
-        c.https_only(true)
-            .max_redirects(10)
-            .timeout_global(Some(Duration::from_secs(180)))
-    });
-    let mut response = agent
-        .get(url)
-        .header("User-Agent", agent_name)
-        .call()
-        .map_err(|e| eyre!("{}", crate::net::unreachable(url, &e)))?;
-    let mut bytes = Vec::new();
-    response
-        .body_mut()
-        .with_config()
-        .limit(max + 1)
-        .reader()
-        .take(max + 1)
-        .read_to_end(&mut bytes)
-        .wrap_err("could not read the update")?;
-    if bytes.len() as u64 > max {
-        bail!("release file exceeds the size limit");
-    }
-    Ok(bytes)
 }
 
 fn release_asset(target: &Target, version: &str) -> Result<(String, String)> {
@@ -131,7 +97,7 @@ mod tests {
         let mut der = vec![
             0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
         ];
-        der.extend_from_slice(&RELEASE_KEY);
+        der.extend_from_slice(&wordink_release::RELEASE_KEY);
         const ALPHABET: &[u8; 64] =
             b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         let mut encoded = String::new();

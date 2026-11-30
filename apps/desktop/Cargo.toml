@@ -92,6 +92,7 @@ ureq = { version = "3.4.2", default-features = false, features = ["native-tls"] 
 claxon = "0.4.3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+ed25519-dalek = { version = "2.2.0", default-features = false, features = ["std"] }
 capture-core = { path = "crates/capture-core" }
 keyring = { version = "3.6.3", default-features = false, features = ["apple-native"] }
 arboard = { version = "3.6.1", default-features = false }

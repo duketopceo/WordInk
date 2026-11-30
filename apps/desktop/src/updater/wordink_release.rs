@@ -109,7 +109,7 @@ pub fn verify_target_in_release(version: &str, target: &Target, user_agent: &str
     Ok(())
 }
 
-fn fetch_bytes(url: &str, agent_name: &str, max: u64) -> Result<Vec<u8>> {
+pub(crate) fn fetch_bytes(url: &str, agent_name: &str, max: u64) -> Result<Vec<u8>> {
     let agent = crate::net::agent(url, |c| {
         c.https_only(true)
             .max_redirects(10)
