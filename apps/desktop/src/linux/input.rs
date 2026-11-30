@@ -1442,7 +1442,10 @@ impl Backend {
 }
 pub(crate) fn send_event(sender: &SyncSender<HotkeyEvent>, event: HotkeyEvent) -> Result<bool> {
     match sender.try_send(event) {
-        Ok(()) => Ok(true),
+        Ok(()) => {
+            crate::linux::dictation::wake();
+            Ok(true)
+        }
         Err(TrySendError::Full(_)) => Err(eyre!("Linux hotkey event queue overflow")),
         Err(TrySendError::Disconnected(_)) => Ok(false),
     }

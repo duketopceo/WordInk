@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -27,6 +27,33 @@ use crate::transcription::engine::{PendingTranscript, TranscriptionEngine};
 use crate::transcription::local_transcriber::LocalTranscriber;
 
 const UPDATE_INTERVAL: Duration = Duration::from_millis(20);
+/// The longest wait while idle with the microphone released: shortcut events
+/// and `hex` commands unpark the loop at once ([`wake`]).
+const IDLE_RELEASED_WAIT: Duration = Duration::from_millis(50);
+
+/// The dictation listener thread, which [`wake`] unparks.
+static LISTENER: Mutex<Option<thread::Thread>> = Mutex::new(None);
+
+/// Ends the listener's idle wait at once: the shortcuts portal and `hex`
+/// commands call this after queueing an event.
+pub(crate) fn wake() {
+    if let Some(listener) = LISTENER
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .as_ref()
+    {
+        listener.unpark();
+    }
+}
+
+fn register_listener() {
+    *LISTENER.lock().unwrap_or_else(|error| error.into_inner()) =
+        Some(thread::current());
+}
+
+fn clear_listener() {
+    *LISTENER.lock().unwrap_or_else(|error| error.into_inner()) = None;
+}
 
 mod gap;
 mod shortcuts;
@@ -583,7 +610,11 @@ pub(crate) fn run(
         )
     );
 
+    register_listener();
+    let mut loop_guard = crate::desktop::loop_guard::LoopGuard::new("linux-dictation");
+
     while !shutdown.load(Ordering::Relaxed) {
+        let mut blocked = Duration::ZERO;
         // No microphone could be opened (none connected, or the default
         // went away): record why while it keeps retrying in the background.
         if let Some(error) = input.take_failure() {
@@ -1054,7 +1085,19 @@ pub(crate) fn run(
         }
 
         indicator.update(capture.is_recording() || start_pending, pending);
-        match input.recv_timeout(
+        let idle = !capture.is_recording()
+            && !start_pending
+            && finishing.is_none()
+            && !service.is_active()
+            && pending == 0
+            && !timeline.wants_audio();
+        if idle && !input.is_active() {
+            let wait_start = Instant::now();
+            thread::park_timeout(IDLE_RELEASED_WAIT);
+            blocked += wait_start.elapsed();
+        } else {
+            let wait_start = Instant::now();
+            match input.recv_timeout(
             UPDATE_INTERVAL,
             crate::audio::capture_idle(
                 capture.is_recording() || timeline.wants_audio(),
@@ -1248,6 +1291,7 @@ pub(crate) fn run(
             }
             RecoveringAudioInputEvent::OpenFailed(error) => {
                 if !release_while_idle {
+                    clear_listener();
                     return Err(eyre!("could not open the microphone: {error}"));
                 }
                 // An on-demand open failed (device busy or unplugged): report
@@ -1260,8 +1304,12 @@ pub(crate) fn run(
                 emit_state(&mut events, active_state(false, pending), &device_label)?;
             }
         }
+            blocked += wait_start.elapsed();
+        }
+        loop_guard.tick(blocked);
     }
 
+    clear_listener();
     if capture.is_recording() {
         capture.cancel();
         events.dictation(DictationPhase::Cancelled, "")?;

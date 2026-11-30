@@ -6,6 +6,8 @@ pub(crate) mod file_dialog;
 pub(crate) mod host;
 pub(crate) mod i18n;
 pub(crate) mod instance;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(crate) mod loop_guard;
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 pub(crate) mod login_item;
 #[cfg_attr(any(target_os = "linux", target_os = "windows"), allow(dead_code))]
