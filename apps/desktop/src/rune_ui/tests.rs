@@ -2005,13 +2005,13 @@ fn the_transcription_picker_asks_the_service_for_a_model() {
     assert!(matches!(
         sent(&rt),
         [Request::ChooseModel {
-            model: TranscriptionModelId::WhisperLargeV3Turbo,
+            model: TranscriptionModelId::CohereTranscribe,
             ..
         }]
     ));
     assert_eq!(
         rt.state.picker.fallback, None,
-        "Whisper keeps the saved English"
+        "Cohere keeps the saved English"
     );
     tap(&mut rt, "close-picker");
     assert!(!rt.state.picker.open);
@@ -2350,7 +2350,7 @@ fn the_sound_sets_sheet_plays_and_chooses_sets() {
 #[test]
 fn a_download_in_progress_can_be_cancelled() {
     let mut rt = runtime("picker-downloading", true, PANE_SIZE);
-    tap(&mut rt, "model1/action/cell/slot/preparing/cancel-model");
+    tap(&mut rt, "model2/action/cell/slot/preparing/cancel-model");
     assert!(matches!(sent(&rt), [Request::CancelModel]));
 }
 
