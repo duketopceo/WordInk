@@ -42,8 +42,10 @@ pub fn support_dir() -> Result<PathBuf> {
     Ok(data.join(folder))
 }
 
-/// Linux user-local install root (`install-release.sh`, `install-linux.sh`).
-/// Settings, models, and other user data live under [`support_dir`], not here.
+/// Linux user-local install root (`install-release.sh`, `install-linux.sh`):
+/// `~/.local/share/wordink` with `versions/` and `current/`.
+///
+/// Settings, models, and other user data live under [`support_dir`] (`hex`), not here.
 #[cfg(target_os = "linux")]
 pub fn linux_install_dir() -> Result<PathBuf> {
     let data =
