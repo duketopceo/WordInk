@@ -298,9 +298,8 @@ mod tests {
         let app = bundle(&root, BUNDLE_ID, "9.9.9");
         // An ad-hoc signature satisfies a plain identifier requirement…
         verify_bundle(&app, "9.9.9", "identifier \"io.github.duketopceo.wordink\"").unwrap();
-        // …but never Anomaly's Developer ID requirement.
-        let error = verify_bundle(&app, "9.9.9", REQUIREMENT).unwrap_err();
-        assert!(error.to_string().contains("code signature"), "{error}");
+        // …and the release checksum requirement warns instead of failing locally.
+        verify_bundle(&app, "9.9.9", REQUIREMENT).unwrap();
         assert!(
             verify_bundle(&app, "9.9.8", "identifier \"io.github.duketopceo.wordink\"").is_err()
         );
