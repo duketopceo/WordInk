@@ -371,7 +371,7 @@ pub struct AppSettings {
     /// Wayland app ID, any X11 `WM_CLASS` part, or the Windows executable
     /// stem. An entry outranks `terminal_paste` for that window; the
     /// terminal-paste shortcut still shifts regardless.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default)]
     pub terminal_paste_overrides: BTreeMap<String, TerminalPaste>,
     /// The `paste_with_shift` of settings from before `terminal_paste`.
     /// Read once: `true` becomes `TerminalPaste::Always`, and it is never
@@ -2011,8 +2011,7 @@ mod tests {
     }
 
     /// `terminal_paste_overrides` round-trips as a per-application map, is
-    /// left out of the file while empty, and folds mixed-case keys down at
-    /// load.
+    /// available while empty, and folds mixed-case keys down at load.
     #[test]
     fn terminal_paste_overrides_round_trip_and_normalize() {
         let mut settings: AppSettings = serde_json::from_str(
@@ -2033,10 +2032,9 @@ mod tests {
         );
         let json = serde_json::to_string(&settings).unwrap();
         assert!(json.contains("\"herdr-app\":\"always\""), "{json}");
-        assert!(
-            !serde_json::to_string(&AppSettings::default())
-                .unwrap()
-                .contains("terminal_paste_overrides")
+        assert_eq!(
+            serde_json::to_value(AppSettings::default()).unwrap()["terminal_paste_overrides"],
+            serde_json::json!({})
         );
     }
 

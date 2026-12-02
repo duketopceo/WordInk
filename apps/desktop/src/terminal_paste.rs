@@ -27,6 +27,7 @@ const TERMINALS: &[&str] = &[
     "gnome-terminal",
     "gnome-terminal-server",
     "guake",
+    "herdr-app",
     "io.elementary.terminal",
     "kgx",
     "kitty",
@@ -125,10 +126,7 @@ pub(crate) fn decide(
     let app = focused_app().map(|app| app.to_lowercase());
     let mode = app
         .as_deref()
-        .and_then(|app| {
-            app.split_whitespace()
-                .find_map(|name| overrides.get(name))
-        })
+        .and_then(|app| app.split_whitespace().find_map(|name| overrides.get(name)))
         .copied()
         .unwrap_or(setting);
     match mode {
@@ -187,6 +185,7 @@ mod tests {
             "kitty",
             "foot",
             "footclient",
+            "herdr-app",
             "org.kde.konsole",
             "XTerm",
             "Gnome-terminal",
@@ -252,19 +251,31 @@ mod tests {
         assert!(!decide(false, &overrides, TerminalPaste::Always, terminal));
         // Unmatched apps fall through to the global setting.
         assert!(decide(false, &overrides, TerminalPaste::Always, other));
-        assert!(!decide(false, &overrides, TerminalPaste::Never, || Some("kitty".to_owned())));
-        assert!(decide(false, &overrides, TerminalPaste::Auto, || Some("kitty".to_owned())));
+        assert!(!decide(false, &overrides, TerminalPaste::Never, || Some(
+            "kitty".to_owned()
+        )));
+        assert!(decide(false, &overrides, TerminalPaste::Auto, || Some(
+            "kitty".to_owned()
+        )));
         assert!(!decide(false, &overrides, TerminalPaste::Auto, other));
         // Case and X11 class parts match like is_terminal.
-        assert!(decide(false, &overrides, TerminalPaste::Never, || Some("Herdr-App".to_owned())));
-        assert!(decide(false, &overrides, TerminalPaste::Never, || Some("x herdr-app".to_owned())));
+        assert!(decide(false, &overrides, TerminalPaste::Never, || Some(
+            "Herdr-App".to_owned()
+        )));
+        assert!(decide(false, &overrides, TerminalPaste::Never, || Some(
+            "x herdr-app".to_owned()
+        )));
         // No focus report leaves the global setting alone.
         assert!(!decide(false, &overrides, TerminalPaste::Auto, || None));
         assert!(decide(false, &overrides, TerminalPaste::Always, || None));
         // An empty map behaves exactly like the pre-override path.
         let empty = BTreeMap::new();
-        assert!(decide(false, &empty, TerminalPaste::Auto, || Some("kitty".to_owned())));
-        assert!(!decide(false, &empty, TerminalPaste::Auto, || Some("herdr-app".to_owned())));
+        assert!(decide(false, &empty, TerminalPaste::Auto, || Some(
+            "kitty".to_owned()
+        )));
+        assert!(decide(false, &empty, TerminalPaste::Auto, || Some(
+            "herdr-app".to_owned()
+        )));
     }
 
     #[test]

@@ -979,6 +979,26 @@ mod tests {
     }
 
     #[test]
+    fn paste_overrides_can_be_set_from_an_empty_map() {
+        let settings = AppSettings::default();
+        assert_eq!(
+            get(&settings, "terminal_paste_overrides").unwrap()[0].value,
+            serde_json::json!({})
+        );
+        let changed = apply(
+            &settings,
+            "terminal_paste_overrides",
+            r#"{"herdr-app":"always"}"#,
+            &rules(),
+        )
+        .unwrap();
+        assert_eq!(
+            get(&changed.settings, "terminal_paste_overrides").unwrap()[0].value,
+            serde_json::json!({"herdr-app":"always"})
+        );
+    }
+
+    #[test]
     fn recognition_hints_alias_the_vocabulary() {
         let settings = AppSettings {
             vocabulary: vec![crate::dictation::vocabulary::VocabularyEntry {
