@@ -944,7 +944,7 @@ impl AppSettings {
 
     /// Override keys match the lowercased focused-window ID; a file that
     /// stored them mixed-case is folded down at load.
-    fn normalize_terminal_paste_overrides(&mut self) {
+    pub(crate) fn normalize_terminal_paste_overrides(&mut self) {
         if self
             .terminal_paste_overrides
             .keys()

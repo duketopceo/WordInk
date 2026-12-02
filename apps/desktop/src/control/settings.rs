@@ -291,6 +291,7 @@ pub fn apply(
     *slot = value;
     let mut candidate: AppSettings =
         serde_json::from_value(json).map_err(|error| invalid(name, &format!("{error}")))?;
+    candidate.normalize_terminal_paste_overrides();
     let mut effects = Vec::new();
     let message = format!("Set {name}");
     match key.key {
@@ -988,7 +989,7 @@ mod tests {
         let changed = apply(
             &settings,
             "terminal_paste_overrides",
-            r#"{"herdr-app":"always"}"#,
+            r#"{"Herdr-App":"always"}"#,
             &rules(),
         )
         .unwrap();

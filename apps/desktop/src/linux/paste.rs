@@ -341,6 +341,14 @@ fn copied_only(
 }
 
 impl LinuxPaster {
+    pub(crate) fn update_terminal_paste(&self, settings: &crate::app_settings::AppSettings) {
+        crate::terminal_paste::store(&self.paste_with_shift, settings.terminal_paste);
+        crate::terminal_paste::store_overrides(
+            &self.overrides,
+            settings.terminal_paste_overrides.clone(),
+        );
+    }
+
     pub(crate) fn new(
         stop: Arc<AtomicBool>,
         paste_with_shift: Arc<AtomicU8>,

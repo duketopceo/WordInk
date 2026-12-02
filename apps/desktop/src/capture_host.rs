@@ -3459,12 +3459,7 @@ fn with_linux_paster(
     let mut paster = PASTER.lock().unwrap_or_else(|error| error.into_inner());
     if paster.is_none() {
         let (terminal_paste, overrides) = crate::app_settings::AppSettings::load()
-            .map(|settings| {
-                (
-                    settings.terminal_paste,
-                    settings.terminal_paste_overrides,
-                )
-            })
+            .map(|settings| (settings.terminal_paste, settings.terminal_paste_overrides))
             .unwrap_or_default();
         *paster = Some(
             crate::linux::paste::LinuxPaster::new(
@@ -3475,6 +3470,12 @@ fn with_linux_paster(
             )
             .map_err(|error| anyhow::anyhow!("{error:#}"))?,
         );
+    }
+    if let Ok(settings) = crate::app_settings::AppSettings::load() {
+        paster
+            .as_ref()
+            .expect("made above")
+            .update_terminal_paste(&settings);
     }
     use_it(paster.as_mut().expect("made above")).map_err(|error| anyhow::anyhow!("{error:#}"))
 }

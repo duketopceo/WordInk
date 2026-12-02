@@ -97,14 +97,23 @@ pub(crate) type SharedOverrides = Arc<RwLock<BTreeMap<String, TerminalPaste>>>;
 /// `terminal_paste_overrides` in an RwLock, shared live between the window
 /// and the paster like `share`'s atomic.
 pub(crate) fn share_overrides(overrides: BTreeMap<String, TerminalPaste>) -> SharedOverrides {
-    Arc::new(RwLock::new(overrides))
+    Arc::new(RwLock::new(normalize_overrides(overrides)))
+}
+
+fn normalize_overrides(
+    overrides: BTreeMap<String, TerminalPaste>,
+) -> BTreeMap<String, TerminalPaste> {
+    overrides
+        .into_iter()
+        .map(|(app, mode)| (app.to_lowercase(), mode))
+        .collect()
 }
 
 pub(crate) fn store_overrides(
     shared: &SharedOverrides,
     overrides: BTreeMap<String, TerminalPaste>,
 ) {
-    *shared.write().unwrap_or_else(PoisonError::into_inner) = overrides;
+    *shared.write().unwrap_or_else(PoisonError::into_inner) = normalize_overrides(overrides);
 }
 
 /// The paste chord for one job. An explicit terminal-paste shortcut always
@@ -126,8 +135,13 @@ pub(crate) fn decide(
     let app = focused_app().map(|app| app.to_lowercase());
     let mode = app
         .as_deref()
-        .and_then(|app| app.split_whitespace().find_map(|name| overrides.get(name)))
+        .and_then(|app| {
+            overrides
+                .get(app)
+                .or_else(|| app.split_whitespace().find_map(|name| overrides.get(name)))
+        })
         .copied()
+        .filter(|mode| *mode != TerminalPaste::Auto)
         .unwrap_or(setting);
     match mode {
         TerminalPaste::Always => true,
@@ -285,6 +299,39 @@ mod tests {
         next.insert("herdr-app".to_owned(), TerminalPaste::Always);
         store_overrides(&shared, next.clone());
         assert_eq!(*shared.read().unwrap(), next);
+    }
+
+    #[test]
+    fn overrides_match_whole_id_and_auto_inherits_the_global_setting() {
+        let overrides = BTreeMap::from([
+            ("custom terminalclass".to_owned(), TerminalPaste::Always),
+            ("firefox".to_owned(), TerminalPaste::Auto),
+            ("kitty".to_owned(), TerminalPaste::Auto),
+        ]);
+        assert!(decide(false, &overrides, TerminalPaste::Never, || Some(
+            "custom TerminalClass".into()
+        )));
+        assert!(decide(false, &overrides, TerminalPaste::Always, || Some(
+            "firefox".into()
+        )));
+        assert!(!decide(false, &overrides, TerminalPaste::Never, || Some(
+            "kitty".into()
+        )));
+    }
+
+    #[test]
+    fn live_overrides_normalize_app_ids() {
+        let shared = share_overrides(BTreeMap::new());
+        store_overrides(
+            &shared,
+            BTreeMap::from([("Herdr-App".into(), TerminalPaste::Always)]),
+        );
+        assert!(decide(
+            false,
+            &shared.read().unwrap(),
+            TerminalPaste::Never,
+            || Some("herdr-app".into())
+        ));
     }
 
     #[test]

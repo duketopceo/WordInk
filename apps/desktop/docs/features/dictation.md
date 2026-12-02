@@ -1678,15 +1678,13 @@ Ctrl+Shift+V instead, for apps that ignore a synthetic Ctrl+V. Auto asks for
 the focused window on both OSes — Wayland's foreign-toplevel app ID or the
 X11 class on Linux, the foreground process stem on Windows — and shifts only
 for a terminal (`is_terminal` in
-[terminal_paste.rs](../../src/terminal_paste.rs)). An app that needs
-Ctrl+Shift+V without being a terminal emulator (the herdr desktop app) is
-named in `terminal_paste_overrides`
-(`hex settings set terminal_paste_overrides '{"herdr-app":"always"}'`), a map
-from lowercased app ID, class part, or stem to `always`/`auto`/`never` that
-outranks the global setting for that window. The Labs › Terminal paste
-shortcut capture overrides everything per paste, and Paste last dictation
+[terminal_paste.rs](../../src/terminal_paste.rs)), including Herdr. GNOME and
+KDE Wayland do not report a focused app. For other applications,
+`wordink settings set terminal_paste_overrides '{"app-id":"always"}'` sets a
+per-app `always` or `never` rule; `auto` inherits the global setting. The Labs
+› Terminal paste shortcut requests Shift per paste, and Paste last dictation
 does not. The Java games guardrail (`javaw`/`java` → Ctrl+V) still applies
-unless an override names the stem. Shift goes
+unless an explicit `always` or `never` override names the stem. Shift goes
 down after Ctrl and up
 before it; a Ctrl the user still holds is never pressed or released by Hex. A
 saved change applies to the next paste without restarting the listener.

@@ -218,10 +218,11 @@ impl WindowsPaster {
                 crate::terminal_paste::decide(shift, &overrides, setting, || stem.clone());
             // The compiled plain-paste guardrail still wins unless the user
             // named this stem in an override themselves.
-            if stem
-                .as_deref()
-                .is_some_and(|stem| overrides.contains_key(&stem.to_lowercase()))
-            {
+            if stem.as_deref().is_some_and(|stem| {
+                overrides
+                    .get(&stem.to_lowercase())
+                    .is_some_and(|mode| *mode != crate::app_settings::TerminalPaste::Auto)
+            }) {
                 wants_shift
             } else {
                 paste_with_shift_into(stem.as_deref(), wants_shift)

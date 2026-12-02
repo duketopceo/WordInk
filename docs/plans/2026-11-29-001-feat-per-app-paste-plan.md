@@ -18,7 +18,7 @@ User requirement (verbatim intent): keep SUPER+V-style paste as the universal de
 ## Non-Goals
 
 - macOS (Cmd+V is universal there; `terminal_paste` is a Linux/Windows surface).
-- Changing the `DictationFlavour::TerminalPaste` hotkey semantics — the explicit hotkey keeps forcing shift and outranks every setting.
+- Changing the `DictationFlavour::TerminalPaste` hotkey semantics — the explicit hotkey outranks settings, except the existing Windows plain-paste guard for apps such as `javaw` when no explicit override names them.
 - Per-app settings beyond the paste chord (transformations already live in `dictation_processing.modes`; a general per-app dictation profile is deferred — this plan builds the paste leg only).
 - `PLAIN_PASTE_STEMS` behavior changes on Windows.
 - Retro-fitting the migration onto installed 1.0.2 builds (deployment note below covers the free upgrade fix).
@@ -68,7 +68,7 @@ fn decide(
 ```
 
 - `app_settings.rs`: `pub terminal_paste_overrides: BTreeMap<String, TerminalPaste>` (serde default, skip-if-empty). Lowercase keys normalized at write (registry setter) and at load (defensive `BTreeMap` rebuild).
-- Registry: new `key("terminal_paste_overrides", Kind::Json, "...")` so `hex settings set terminal_paste_overrides '{"herdr-app":"always"}'` works; JSON body also accepts a string list `["herdr-app"]` → `always` shorthand (one-line desugar, keeps the common case ergonomic). Reject unknown values.
+- Registry: new `key("terminal_paste_overrides", Kind::Json, "...")` so `wordink settings set terminal_paste_overrides '{"herdr-app":"always"}'` works. Reject unknown values.
 - Live sharing: `Arc<RwLock<BTreeMap<String, TerminalPaste>>>` beside the existing `Arc<AtomicU8>` — `terminal_paste::share_overrides`/`store_overrides`/`load_overrides`. Updated at the same propagation sites as the atomic (Linux `dictation.rs:621`, Windows `dictation.rs:371`, app reconfigure paths).
 
 ### Wiring
@@ -88,8 +88,8 @@ fn decide(
 ### U2 — `terminal_paste_overrides` setting + Linux enforcement
 
 - `app_settings.rs` field + normalization at load; `registry.rs` `Kind::Json` key + validation; `terminal_paste` shared map; Linux propagation + `decide` integration.
-- Tests: settings round-trip (map field serde), registry set/get with the list shorthand, `decide` precedence table (flavour > override > global auto > global always/never; override `never` suppresses `Always`).
-- DoD: `hex settings set terminal_paste_overrides '{"herdr-app":"always"}'` persists, and a dictation whose focused app is `herdr-app` resolves shift under a recorded/test resolver.
+- Tests: settings round-trip (map field serde), registry set/get, `decide` precedence table (flavour > override > global auto > global always/never; override `never` suppresses `Always`).
+- DoD: `wordink settings set terminal_paste_overrides '{"herdr-app":"always"}'` persists, and a dictation whose focused app is `herdr-app` resolves shift under a recorded/test resolver.
 
 ### U3 — Windows parity
 
@@ -107,7 +107,7 @@ fn decide(
 ## Verification
 
 - `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test -p hex` (engine + settings + paste tests). Linux/Windows cfg surfaces verified by CI `desktop.yml` legs, as before.
-- Live verification on omarchy-max is out of band: after install, `hex settings set terminal_paste_overrides '{"herdr-app":"always"}'` + a dictation into herdr should paste; debug.log should show `terminal_setting` resolving shift for that app.
+- Live verification on omarchy-max is out of band: after install, `wordink settings set terminal_paste_overrides '{"herdr-app":"always"}'` + a dictation into herdr should paste; debug.log should show `terminal_setting` resolving shift for that app.
 
 ## Deferred
 
