@@ -1,5 +1,11 @@
 # @wordink/core
 
+## 0.1.1
+
+### Patch Changes
+
+- 9f946e3: Prepare for npm publishing: ship the MIT LICENSE in every package and add the npm install line to the `@wordink/core` and `@wordink/local` READMEs.
+
 ## 0.1.0
 
 ### Minor Changes
