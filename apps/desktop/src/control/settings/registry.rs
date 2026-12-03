@@ -742,6 +742,14 @@ pub(super) const KEYS: &[Key] = &[
         "Paste with Ctrl-Shift-V: in terminals only (auto), always, or never (Linux and Windows)",
     ),
     key(
+        "terminal_paste_overrides",
+        Kind::Json,
+        "Paste chord per application, such as {\"herdr-app\":\"always\"}: keys are lowercased \
+         Wayland app IDs, X11 class parts, or Windows executable stems, values are \
+         terminal_paste modes; an entry outranks terminal_paste for that window (Linux and \
+         Windows)",
+    ),
+    key(
         "gnome_keyboard_shortcuts",
         Kind::Bool,
         "Hex's own GNOME custom keyboard shortcuts, for GNOME without a shortcuts portal (Linux)",

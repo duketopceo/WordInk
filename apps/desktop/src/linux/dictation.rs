@@ -403,13 +403,22 @@ pub(crate) fn run(
     let mut suppressor =
         crate::linux::audio_control::AudioSuppressor::dictation(settings.recording_audio_behavior);
     let paste_with_shift = crate::terminal_paste::share(settings.terminal_paste);
+    let paste_overrides = crate::terminal_paste::share_overrides(
+        settings.terminal_paste_overrides.clone(),
+    );
     let worker_paste_with_shift = paste_with_shift.clone();
+    let worker_paste_overrides = paste_overrides.clone();
     let paste_keys = hotkey_status.keys();
     let (jobs, job_receiver) = mpsc::sync_channel::<OutputJob>(2);
     let (result_sender, results) = mpsc::channel();
     let worker_stop = output.stop.clone();
     output.worker = Some(thread::spawn(move || {
-        let mut paster = LinuxPaster::new(worker_stop.clone(), worker_paste_with_shift, paste_keys);
+        let mut paster = LinuxPaster::new(
+            worker_stop.clone(),
+            worker_paste_with_shift,
+            worker_paste_overrides,
+            paste_keys,
+        );
         let mut last_dictation: Option<String> = None;
         while let Ok(job) = job_receiver.recv() {
             if worker_stop.load(Ordering::Acquire) {
@@ -650,6 +659,10 @@ pub(crate) fn run(
                 }
                 toggle = next.shortcut_mode == crate::dictation::ShortcutMode::Toggle;
                 crate::terminal_paste::store_if_known(&paste_with_shift, Some(next.terminal_paste));
+                crate::terminal_paste::store_overrides(
+                    &paste_overrides,
+                    next.terminal_paste_overrides.clone(),
+                );
                 if next.indicator_position != settings.indicator_position {
                     indicator = LinuxIndicator::new(next.indicator_position);
                 }

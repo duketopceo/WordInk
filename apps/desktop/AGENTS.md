@@ -309,7 +309,9 @@ substitute for source inspection or a second roadmap.
   `hex paste-last` keybinding commands and launch forwarding), the one Linux
   process (host thread, window on demand through one seam, Quit), the hotkey
   capture-transcribe-paste loop with Paste Last,
-  and paste.
+  and paste, whose Ctrl+V/Ctrl+Shift+V chord `terminal_paste::decide` picks
+  from the focused window (`linux/context::focused_app_id`), the
+  `terminal_paste` setting, and per-app `terminal_paste_overrides`.
 - `linux/service` also adopts the session's Wayland display at `hex service`
   start when the unit has none, or has only Xwayland's `DISPLAY` on a Wayland
   login (Hyprland imports nothing into systemd; #756): with `DISPLAY` set, an

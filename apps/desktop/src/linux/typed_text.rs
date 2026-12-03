@@ -117,8 +117,8 @@ pub(crate) fn run(
         );
         return Err(eyre!(
             "Transform typed text is unavailable while Terminal paste is on: its \
-             Ctrl+V would become Ctrl+Shift+V. Turn Terminal paste off in Settings › \
-             General and try again."
+             Ctrl+V would become Ctrl+Shift+V. Set Terminal paste to Never or change \
+             the override for the focused application, then try again."
         ));
     }
     run_with(
