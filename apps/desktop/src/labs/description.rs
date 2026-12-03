@@ -193,6 +193,9 @@ impl Feature {
             Self::ApiTimestamps => {
                 "Let apps using Hex's local API ask for each segment's or word's start and end times in the transcript, as the speech model heard them"
             }
+            Self::LocalOpenAiRewrite => {
+                "Let a mode's rewrite step call a local OpenAI-compatible chat server instead of OpenCode"
+            }
             Self::SpeakersOnly => {
                 "Apply \"While dictating\" only when sound plays through speakers; headphones are left alone"
             }

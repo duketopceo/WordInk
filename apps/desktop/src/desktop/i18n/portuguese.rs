@@ -1249,6 +1249,11 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Transcribe files", "Transcrever arquivos"),
     ("Adds hex transcribe <file> to turn a WAV recording into text with your dictation model.", "Adiciona hex transcribe <file> para transformar uma gravação WAV em texto com seu modelo de ditado."),
     ("Process API transcripts", "Processar transcrições da API"),
+    ("Local model rewrite", "Reescrita com modelo local"),
+    (
+        "Let a mode's rewrite step call a local OpenAI-compatible chat server instead of OpenCode.",
+        "A etapa de reescrita de um modo chama um servidor de chat local compatível com OpenAI em vez do OpenCode.",
+    ),
     ("Apps can ask Hex's local API for transcripts with Global mode's processing applied.", "Apps podem pedir à API local do Hex transcrições com o processamento do modo Global aplicado"),
     ("Timestamps in API transcripts", "Marcas de tempo nas transcrições da API"),
     ("Apps can ask Hex's local API for each segment's or word's start and end times.", "Apps podem pedir à API local do Hex os horários de início e fim de cada segmento ou palavra"),

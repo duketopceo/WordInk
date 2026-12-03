@@ -61,6 +61,10 @@ pub struct Profile {
     /// The mode's speech model and language while it matches the foreground
     /// app (Labs › Switch model with app).
     speech: Option<crate::app_settings::KeyboardModelChoice>,
+    /// Local OpenAI-compatible rewrite endpoint, when configured.
+    use_local_openai: bool,
+    local_openai_base_url: Option<String>,
+    local_openai_model: Option<String>,
 }
 
 impl Profile {
@@ -75,6 +79,9 @@ impl Profile {
             transformations: Vec::new(),
             vocabulary: Vec::new(),
             speech: None,
+            use_local_openai: false,
+            local_openai_base_url: None,
+            local_openai_model: None,
         }
     }
 
@@ -200,7 +207,19 @@ impl Profile {
                 profile = profile.variant(variant);
             }
         }
-        profile.deadline(Duration::from_secs(settings.deadline_seconds.max(1)))
+        profile = profile.deadline(Duration::from_secs(settings.deadline_seconds.max(1)));
+        if settings.backend == crate::app_settings::PostProcessingBackend::LocalOpenAi {
+            profile.use_local_openai = true;
+            profile.local_openai_base_url = settings
+                .local_base_url
+                .as_ref()
+                .map(|url| url.trim().to_string());
+            profile.local_openai_model = settings
+                .local_model
+                .as_ref()
+                .map(|model| model.trim().to_string());
+        }
+        profile
     }
 }
 
@@ -402,7 +421,7 @@ impl Profiles {
         if !profile.ai_enabled {
             tracing::info!(
                 profile = profile.name,
-                "dictation post-processing skipped: the OpenCode rewrite is off for this mode"
+                "dictation post-processing skipped: rewrite is off for this mode"
             );
         }
         if !profile.ai_enabled || numbers_only {
@@ -421,14 +440,7 @@ impl Profiles {
                 &crate::dictation::vocabulary::entries(),
             ),
         );
-        let (text, observation) = generate_observed(
-            &prompt,
-            profile.model.as_ref(),
-            profile.deadline,
-            cancelled,
-            &profile.name,
-            Instant::now(),
-        );
+        let (text, observation) = generate_observed(profile, &prompt, cancelled, Instant::now());
         match &observation.fallback {
             None => tracing::info!(
                 profile = profile.name,
@@ -537,26 +549,105 @@ pub(crate) fn generate_text_with(
     generate_cancellable(prompt, Some(model), deadline, cancelled)
 }
 
+/// A short fallback reason for history and logs — never an unparsed HTTP body or
+/// full generation prompt that could echo the transcript.
+fn post_processing_fallback_reason(
+    error: &color_eyre::Report,
+    local_openai: bool,
+) -> String {
+    let message = format!("{error}");
+    if local_openai {
+        if let Some(rest) = message.strip_prefix("local post-processing failed (HTTP ") {
+            let status = rest
+                .chars()
+                .take_while(|character| character.is_ascii_digit())
+                .collect::<String>();
+            if !status.is_empty() {
+                return format!("local post-processing failed (HTTP {status})");
+            }
+        }
+        if message.starts_with("local post-processing") {
+            return message
+                .lines()
+                .next()
+                .unwrap_or("local post-processing failed")
+                .to_owned();
+        }
+    }
+    if message.contains("cancelled") {
+        return "post-processing was cancelled".into();
+    }
+    if message.contains("exceeded") {
+        return "post-processing timed out".into();
+    }
+    "post-processing request failed".into()
+}
+
 /// Runs one generation and reports it as a processing observation. The text is
 /// `None` whenever the caller must fall back, with the reason recorded in the
 /// observation.
 fn generate_observed(
+    profile: &Profile,
     prompt: &str,
-    model: Option<&Model>,
-    deadline: Duration,
     cancelled: &AtomicBool,
-    profile_name: &str,
     started: Instant,
 ) -> (Option<String>, ProcessingObservation) {
-    let result = generate_cancellable(prompt, model, deadline, cancelled);
+    let result = if profile.use_local_openai {
+        if !crate::labs::local_openai_rewrite() {
+            return (
+                None,
+                ProcessingObservation {
+                    profile: profile.name.clone(),
+                    latency_ms: started.elapsed().as_millis() as u64,
+                    rewrite_prompt: (!profile.prompt.trim().is_empty())
+                        .then(|| profile.prompt.clone()),
+                    fallback: Some("local post-processing is off in Labs".into()),
+                },
+            );
+        }
+        let (Some(base), Some(model)) = (
+            profile.local_openai_base_url.as_deref().filter(|url| !url.trim().is_empty()),
+            profile.local_openai_model.as_deref().filter(|name| !name.trim().is_empty()),
+        ) else {
+            return (
+                None,
+                ProcessingObservation {
+                    profile: profile.name.clone(),
+                    latency_ms: started.elapsed().as_millis() as u64,
+                    rewrite_prompt: (!profile.prompt.trim().is_empty())
+                        .then(|| profile.prompt.clone()),
+                    fallback: Some("local post-processing is misconfigured".into()),
+                },
+            );
+        };
+        crate::dictation::local_openai_rewrite::complete_cancellable(
+            prompt,
+            base,
+            model,
+            profile.deadline,
+            cancelled,
+        )
+        .map(|text| Generated {
+            text,
+            model: None,
+        })
+    } else {
+        generate_cancellable(prompt, profile.model.as_ref(), profile.deadline, cancelled)
+    };
+    let local_openai = profile.use_local_openai;
     let (text, fallback) = match result.map(|generated| generated.text) {
         Ok(text) if !text.trim().is_empty() => (Some(text.trim().into()), None),
         Ok(_) => (None, Some("processor returned empty text".into())),
-        Err(error) => (None, Some(error.to_string())),
+        Err(error) => (
+            None,
+            Some(post_processing_fallback_reason(&error, local_openai)),
+        ),
     };
+    let rewrite_prompt = (!profile.prompt.trim().is_empty()).then(|| profile.prompt.clone());
     let observation = ProcessingObservation {
-        profile: profile_name.into(),
+        profile: profile.name.clone(),
         latency_ms: started.elapsed().as_millis() as u64,
+        rewrite_prompt,
         fallback,
     };
     (text, observation)
@@ -894,6 +985,7 @@ impl Processed {
             .get_or_insert_with(|| ProcessingObservation {
                 profile: "Custom transformations".into(),
                 latency_ms: 0,
+                rewrite_prompt: None,
                 fallback: None,
             });
         observation.latency_ms = observation
@@ -1244,6 +1336,23 @@ mod tests {
     use std::net::TcpListener;
 
     use url::Url;
+
+    #[test]
+    fn local_openai_backend_sets_profile_flags() {
+        use crate::app_settings::PostProcessingBackend;
+        let settings = PostProcessingSettings {
+            enabled: true,
+            backend: PostProcessingBackend::LocalOpenAi,
+            local_base_url: Some("http://127.0.0.1:8080".into()),
+            local_model: Some("gemma4-cleanup".into()),
+            ..PostProcessingSettings::default()
+        };
+        let profile =
+            Profile::configured("Global", ReplacementSet::default(), Vec::new(), &settings);
+        assert!(profile.ai_enabled);
+        assert!(profile.use_local_openai);
+        assert_eq!(profile.local_openai_model.as_deref(), Some("gemma4-cleanup"));
+    }
 
     #[test]
     fn managed_locks_drop_the_rewrite_and_transformations() {
@@ -1659,6 +1768,17 @@ mod tests {
 
     /// A rewrite with no time left, or one already cancelled, stops before
     /// asking for a service; nothing may add a fixed lookup timeout on top.
+    #[test]
+    fn post_processing_fallback_reason_omits_http_body_details() {
+        let error = eyre!(
+            "local post-processing failed (HTTP 500): {}",
+            "secret transcript echo"
+        );
+        let reason = super::post_processing_fallback_reason(&error, true);
+        assert_eq!(reason, "local post-processing failed (HTTP 500)");
+        assert!(!reason.contains("secret"));
+    }
+
     #[test]
     fn a_generation_without_time_or_after_cancellation_fails_promptly() {
         let started = Instant::now();

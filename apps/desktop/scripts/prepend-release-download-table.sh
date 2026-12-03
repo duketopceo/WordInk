@@ -14,6 +14,7 @@ body=${1:?Usage: prepend-release-download-table.sh <changelog-body>}
 base="https://github.com/$WORDINK_REPO/releases/download/$WORDINK_TAG"
 latest="https://github.com/$WORDINK_REPO/releases/latest/download"
 
+{
 cat <<MD
 ## Download
 
@@ -37,3 +38,4 @@ The other assets on this release (\`wordink-*\` executables and archives, \`inst
 
 MD
 printf '%s\n' "$body"
+} || test $? -eq 141

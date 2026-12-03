@@ -79,7 +79,8 @@ impl Feature {
             | Self::OutputFixes
             | Self::OpenCodeInWsl
             | Self::ApiProcessing
-            | Self::ApiTimestamps => Group::Output,
+            | Self::ApiTimestamps
+            | Self::LocalOpenAiRewrite => Group::Output,
             Self::KeepRecordings | Self::HistoryStats | Self::RecentDictations => Group::History,
             Self::Meetings
             | Self::LiveChapters

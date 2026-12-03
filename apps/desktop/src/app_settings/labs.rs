@@ -204,6 +204,8 @@ pub struct LabsSettings {
     /// The local API's `timestamps=segment|word` returns the speech model's
     /// own segment and word times.
     pub api_timestamps: bool,
+    /// Modes may rewrite through a local OpenAI-compatible chat server.
+    pub local_openai_rewrite: bool,
     /// "While dictating" applies only while the default output is speakers;
     /// headphones are left alone.
     pub speakers_only: bool,
@@ -284,6 +286,7 @@ impl Default for LabsSettings {
             transcribe_files: false,
             api_processing: false,
             api_timestamps: false,
+            local_openai_rewrite: false,
             speakers_only: false,
             app_model_switching: false,
             pause_menu: false,

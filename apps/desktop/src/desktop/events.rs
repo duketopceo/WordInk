@@ -134,6 +134,9 @@ pub enum DictationPhase {
 pub struct DictationProcessing {
     pub profile: String,
     pub latency_ms: u64,
+    /// The mode's rewrite instructions when post-processing ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rewrite_prompt: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback: Option<String>,
 }
@@ -360,7 +363,17 @@ impl VoiceEvent {
     fn without_words(&self) -> Self {
         let mut event = self.clone();
         match &mut event {
-            Self::Transcript { text, .. } | Self::Dictation { text, .. } => text.clear(),
+            Self::Transcript { text, .. } => text.clear(),
+            Self::Dictation {
+                text,
+                processing,
+                ..
+            } => {
+                text.clear();
+                if let Some(processing) = processing {
+                    processing.rewrite_prompt = None;
+                }
+            }
             Self::Command { heard, .. } => heard.clear(),
             _ => {}
         }
@@ -631,6 +644,7 @@ mod tests {
             processing: Some(DictationProcessing {
                 profile: "slack".into(),
                 latency_ms: 321,
+                rewrite_prompt: Some("Fix it.".into()),
                 fallback: Some("deadline exceeded".into()),
             }),
             reason: None,
@@ -645,10 +659,51 @@ mod tests {
                 processing: Some(DictationProcessing {
                     profile,
                     latency_ms: 321,
+                    rewrite_prompt: Some(prompt),
                     fallback: Some(fallback),
                 }),
                 ..
-            } if profile == "slack" && fallback == "deadline exceeded"
+            } if profile == "slack" && prompt == "Fix it." && fallback == "deadline exceeded"
+        ));
+    }
+
+    #[test]
+    fn without_words_clears_dictation_text_and_rewrite_prompt() {
+        let event = VoiceEvent::Dictation {
+            timestamp_ms: 1,
+            phase: DictationPhase::Pasted,
+            text: "secret transcript".into(),
+            processing: Some(DictationProcessing {
+                profile: "Chat".into(),
+                latency_ms: 12,
+                rewrite_prompt: Some("Fix punctuation.".into()),
+                fallback: None,
+            }),
+            reason: None,
+        };
+        let stripped = event.without_words();
+        assert!(matches!(
+            stripped,
+            VoiceEvent::Dictation {
+                text,
+                processing: Some(DictationProcessing {
+                    rewrite_prompt: None,
+                    profile,
+                    ..
+                }),
+                ..
+            } if text.is_empty() && profile == "Chat"
+        ));
+        assert!(matches!(
+            &event,
+            VoiceEvent::Dictation {
+                text,
+                processing: Some(DictationProcessing {
+                    rewrite_prompt: Some(prompt),
+                    ..
+                }),
+                ..
+            } if text == "secret transcript" && prompt == "Fix punctuation."
         ));
     }
 

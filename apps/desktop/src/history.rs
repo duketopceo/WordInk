@@ -207,12 +207,21 @@ impl HistoryEntry {
     }
 
     fn text_bytes(&self) -> usize {
+        let rewrite_prompt_bytes = |processing: Option<&HistoryProcessing>| {
+            processing
+                .and_then(|processing| processing.rewrite_prompt.as_deref())
+                .map(str::len)
+                .unwrap_or(0)
+        };
         self.raw_text.len()
             + self.final_text.len()
+            + rewrite_prompt_bytes(self.processing.as_ref())
             + self
                 .versions
                 .iter()
-                .map(HistoryVersion::text_bytes)
+                .map(|version| {
+                    version.text_bytes() + rewrite_prompt_bytes(version.processing.as_ref())
+                })
                 .sum::<usize>()
     }
 
@@ -469,6 +478,9 @@ impl HistoryStore {
             processing: draft.processing.map(|processing| HistoryProcessing {
                 profile: truncated(&processing.profile, MAX_LABEL_BYTES),
                 latency_ms: processing.latency_ms,
+                rewrite_prompt: processing
+                    .rewrite_prompt
+                    .map(|prompt| truncated(&prompt, MAX_TEXT_BYTES)),
                 fallback: processing
                     .fallback
                     .map(|fallback| truncated(&fallback, MAX_FALLBACK_BYTES)),
@@ -895,6 +907,7 @@ mod tests {
             processing: Some(HistoryProcessing {
                 profile: "Messages".into(),
                 latency_ms: 120,
+                rewrite_prompt: None,
                 fallback: None,
             }),
             audio_ms: 900,
@@ -1447,6 +1460,22 @@ mod tests {
         let oversized = "x".repeat(MAX_TEXT_BYTES + 100);
         let id = store.record(draft(&oversized), 9_999_999).unwrap().unwrap();
         assert_eq!(store.entry(id).unwrap().final_text.len(), MAX_TEXT_BYTES);
+    }
+
+    #[test]
+    fn text_bytes_counts_retained_rewrite_prompt() {
+        let path = temp_path("rewrite-prompt-bytes");
+        let mut store = HistoryStore::open(path, HistoryRetention::Forever, 0);
+        let mut saved = draft("one");
+        saved.processing = Some(HistoryProcessing {
+            profile: "Chat".into(),
+            latency_ms: 1,
+            rewrite_prompt: Some("rewrite instructions".into()),
+            fallback: None,
+        });
+        let id = store.record(saved, 0).unwrap().unwrap();
+        let entry = store.entry(id).unwrap();
+        assert!(entry.text_bytes() > entry.raw_text.len() + entry.final_text.len());
     }
 
     #[test]

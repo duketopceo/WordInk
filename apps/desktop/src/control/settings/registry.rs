@@ -624,6 +624,11 @@ pub(super) const KEYS: &[Key] = &[
          in a transcript, as the speech model heard them (timestamps=segment|word)",
     ),
     key(
+        "labs.local_openai_rewrite",
+        Kind::Bool,
+        "Labs: a mode may rewrite dictation through a local OpenAI-compatible chat server",
+    ),
+    key(
         "labs.speakers_only",
         Kind::Bool,
         "Labs: While dictating applies only while the default output is speakers; headphones are \

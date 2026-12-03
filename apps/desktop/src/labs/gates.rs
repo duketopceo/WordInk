@@ -329,6 +329,11 @@ pub fn api_timestamps() -> bool {
     on(API_TIMESTAMPS) && Feature::ApiTimestamps.on_this_os()
 }
 
+/// A mode may rewrite transcripts through a local OpenAI-compatible server.
+pub fn local_openai_rewrite() -> bool {
+    on(LOCAL_OPENAI_REWRITE) && Feature::LocalOpenAiRewrite.on_this_os()
+}
+
 /// Finished meetings may drop their WAV tracks on `meetings.audio_retention`
 /// (read by the meeting controller's expiry pass and the window's Settings
 /// row).

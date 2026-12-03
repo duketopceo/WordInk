@@ -36,6 +36,7 @@ pub use capture::*;
 pub use dictation_processing::{
     DictationMode, DictationPostProcessing, DictationProcessingSettings,
 };
+pub use dictation_processing::PostProcessingBackend;
 pub use extra_shortcuts::*;
 pub use hotkeys::*;
 pub use labs::*;
