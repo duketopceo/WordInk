@@ -657,6 +657,7 @@ jobs:
           expected=$({
             awk '{sub(/^\*/, "", $2); print $2}' "$RUNNER_TEMP/release/SHA256SUMS"
             printf '%s\n' \
+              SHA256SUMS SHA256SUMS.sig \
               "$WORDINK_LEGACY_DMG" "$WORDINK_LEGACY_WINDOWS_SETUP" \
               "$WORDINK_LEGACY_APPIMAGE_X86_64" "$WORDINK_LEGACY_APPIMAGE_AARCH64"
           } | LC_ALL=C sort -u)

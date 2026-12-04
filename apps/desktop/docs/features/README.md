@@ -1639,7 +1639,7 @@ Hex checks the release service            // maintain.updates
 │       (HEX_BUILD_CHANNEL; older builds: dev for a dev version, else the receipt's);
 │       package managers always stable
 │       └── Choosing a channel -> checks now; a staged update stays staged
-├── Versions never compared: channel's current release != running build -> take it
+├── Automatic checks do not install an older semantic version; an explicit channel switch may
 │   ├── Running build -> Linux/Windows: executable SHA-256 = target's; macOS: same version
 │   ├── Another channel than the build's -> sidebar, tray, menu bar: Switch to Stable 2.3.1
 │   │   └── Only after the user confirms -> download -> stage (never switches by itself)

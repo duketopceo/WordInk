@@ -132,7 +132,7 @@ fi
 
 # --- prepend-release-download-table.sh --------------------------------------
 if WORDINK_TAG=desktop-v1.0.0 WORDINK_REPO=duketopceo/WordInk \
-  "$here/prepend-release-download-table.sh" "Body line" | grep -q 'WordInk-for-Windows-Setup.exe' \
+  "$here/prepend-release-download-table.sh" "Body line" | grep 'WordInk-for-Windows-Setup.exe' > /dev/null \
   && WORDINK_TAG=desktop-v1.0.0 WORDINK_REPO=duketopceo/WordInk \
   "$here/prepend-release-download-table.sh" "Body line" | tail -n1 | grep -q '^Body line$'; then
   ok "notes: download table prepends"
@@ -194,6 +194,20 @@ export TAG=desktop-v1.0.0 VERSION=1.0.0
 newfake; run_line "1 completed success"; gate "final without an rc" fail
 newfake; run_line "1 completed success"; echo desktop-v1.0.0-rc.1 > "$FAKE/rc-tags"; echo "desktop-v1.0.0-rc.1 other" > "$FAKE/rc-commits"; gate "final with an rc on another commit" fail
 newfake; run_line "1 completed success"; echo desktop-v1.0.0-rc.1 > "$FAKE/rc-tags"; echo "desktop-v1.0.0-rc.1 abc" > "$FAKE/rc-commits"; gate "final with an rc on the same commit" ok
+
+# Exercise the workflow's actual expected-asset calculation, including the
+# checksum manifest and its signature, which cannot list themselves.
+mkdir -p "$work/asset-test/release"
+printf '%064d  signed-file\n' 0 > "$work/asset-test/release/SHA256SUMS"
+workflow="$here/../../../.github/workflows/desktop-release.yml"
+awk '/^          expected=\$\(\{/{copy=1} copy {print} copy && /\} \| LC_ALL=C sort -u\)/{exit}' "$workflow" > "$work/asset-test/check.sh"
+cat >> "$work/asset-test/check.sh" <<'SH'
+printf '%s\n' "$expected"
+SH
+export WORDINK_LEGACY_DMG WORDINK_LEGACY_WINDOWS_SETUP WORDINK_LEGACY_APPIMAGE_X86_64 WORDINK_LEGACY_APPIMAGE_AARCH64
+RUNNER_TEMP="$work/asset-test" bash "$work/asset-test/check.sh" > "$work/asset-test/actual"
+printf '%s\n' signed-file SHA256SUMS SHA256SUMS.sig "$WORDINK_LEGACY_DMG" "$WORDINK_LEGACY_WINDOWS_SETUP" "$WORDINK_LEGACY_APPIMAGE_X86_64" "$WORDINK_LEGACY_APPIMAGE_AARCH64" | LC_ALL=C sort -u > "$work/asset-test/expected"
+if cmp -s "$work/asset-test/expected" "$work/asset-test/actual"; then ok "draft: expected asset set includes signed checksums"; else bad "draft: expected asset set includes signed checksums"; fi
 
 [ "$fails" = 0 ] || { echo "$fails failed"; exit 1; }
 echo "all passed"

@@ -752,6 +752,21 @@ fn finish_restart(shared: &Shared, next: State) -> bool {
     restarted
 }
 
+// Channel switches are explicit; background checks must not downgrade the app.
+fn guard_downgrade(decision: Decision, running: &str) -> Decision {
+    if let Decision::Install {
+        reason, version, ..
+    } = &decision
+        && !matches!(reason, protocol::Reason::Switch)
+        && is_older(version, running)
+    {
+        return Decision::None {
+            reason: "older_release",
+        };
+    }
+    decision
+}
+
 fn check(
     shared: &Shared,
     method: &Method,
@@ -786,7 +801,10 @@ fn check(
         },
         channel: (!matches!(method, Method::Package(_))).then_some(home),
     };
-    let decision = protocol::decide(APP, ARTIFACT, &channel, &manifest, &install);
+    let decision = guard_downgrade(
+        protocol::decide(APP, ARTIFACT, &channel, &manifest, &install),
+        &install.version,
+    );
     tracing::info!(?decision, "update decision");
     crate::debug_log::dlog!(
         Info,
@@ -1077,6 +1095,40 @@ fn receipt_channel(root: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_updates_do_not_downgrade() {
+        use protocol::{Decision, Reason, Target};
+        let install = |version: &str, reason| Decision::Install {
+            reason,
+            version: version.into(),
+            target: Target {
+                url: "https://example.com/app".into(),
+                size: 1,
+                sha256: "a".repeat(64),
+            },
+        };
+        assert!(matches!(
+            guard_downgrade(install("1.0.2", Reason::Update), "1.0.3"),
+            Decision::None {
+                reason: "older_release"
+            }
+        ));
+        assert!(matches!(
+            guard_downgrade(install("1.0.2", Reason::Required), "1.0.3"),
+            Decision::None {
+                reason: "older_release"
+            }
+        ));
+        assert!(matches!(
+            guard_downgrade(install("1.0.4", Reason::Update), "1.0.3"),
+            Decision::Install { .. }
+        ));
+        assert!(matches!(
+            guard_downgrade(install("1.0.2", Reason::Switch), "1.0.3"),
+            Decision::Install { .. }
+        ));
+    }
 
     fn temporary(name: &str) -> PathBuf {
         let path = std::env::temp_dir().join(format!("hex-updater-{name}-{}", std::process::id()));

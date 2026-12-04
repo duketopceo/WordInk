@@ -4,6 +4,7 @@
   "license": "MIT",
   "packageManager": "pnpm@10.20.0",
   "scripts": {
+    "lint:lessons": "sh scripts/check-wordink-updater-branding.sh",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
     "build": "pnpm -r --if-present build",
