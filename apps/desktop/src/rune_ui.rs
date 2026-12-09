@@ -686,8 +686,6 @@ pub(crate) struct Ui {
     build_preview: Option<BuildKind>,
     /// Deferred work after the tour, until the window is ready.
     deferred: Option<onboarding::Deferred>,
-    /// A scene showing the Paste Last picker over the window.
-    #[cfg(all(target_os = "macos", hex_capture))]
     /// The cloud-engine onboarding step.
     engine_setup: onboarding_kit::EngineSetup,
     /// OpenRouter sign-in while onboarding or from General.

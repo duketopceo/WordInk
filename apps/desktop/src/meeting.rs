@@ -81,6 +81,7 @@ pub(crate) mod watcher;
 pub use capture::{microphone_muted, track_levels};
 #[cfg(all(debug_assertions, target_os = "macos"))]
 pub use chapters::chapters_file;
+#[allow(unused_imports)]
 pub use chapters::section_for_id;
 pub use chapters::{Chapter, chapter_entries, section_markdown};
 #[cfg(test)]

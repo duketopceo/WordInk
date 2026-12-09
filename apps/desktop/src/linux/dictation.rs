@@ -2,6 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -29,6 +30,33 @@ use crate::transcription::engine::{PendingTranscript, TranscriptionEngine};
 use crate::transcription::local_transcriber::LocalTranscriber;
 
 const UPDATE_INTERVAL: Duration = Duration::from_millis(20);
+/// The longest wait while idle with the microphone released: shortcut events
+/// and `hex` commands unpark the loop at once ([`wake`]).
+const IDLE_RELEASED_WAIT: Duration = Duration::from_millis(50);
+
+/// The dictation listener thread, which [`wake`] unparks.
+static LISTENER: Mutex<Option<thread::Thread>> = Mutex::new(None);
+
+/// Ends the listener's idle wait at once: the shortcuts portal and `hex`
+/// commands call this after queueing an event.
+pub(crate) fn wake() {
+    if let Some(listener) = LISTENER
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .as_ref()
+    {
+        listener.unpark();
+    }
+}
+
+fn register_listener() {
+    *LISTENER.lock().unwrap_or_else(|error| error.into_inner()) =
+        Some(thread::current());
+}
+
+fn clear_listener() {
+    *LISTENER.lock().unwrap_or_else(|error| error.into_inner()) = None;
+}
 
 mod gap;
 mod output;
@@ -511,6 +539,8 @@ pub(crate) fn run(
     // Labs › Keep mic open after dictating: the one release check the pass and
     // its event sites share, so a press handled in the same pass still sees a
     // closed microphone at once when the lab is off.
+    register_listener();
+
     macro_rules! release_microphone {
         () => {
             if release_while_idle
@@ -1325,6 +1355,7 @@ pub(crate) fn run(
     {
         return Err(eyre!("Linux dictation worker panicked"));
     }
+    clear_listener();
     println!("Stopped.");
     Ok(())
 }

@@ -1,3 +1,4 @@
+#[cfg(target_os = "macos")]
 pub(crate) mod ane;
 pub(crate) mod app_model_switching;
 pub(crate) mod artifacts;

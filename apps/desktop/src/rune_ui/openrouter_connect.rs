@@ -78,6 +78,7 @@ pub(super) fn disconnect(ui: &mut Ui, _: &mut Tx) {
 pub(super) fn poll(ui: &mut Ui) -> bool {
     // A meeting that fell back from the cloud to the local model says so.
     let mut changed = false;
+    #[cfg(target_os = "macos")]
     if let Some(note) = crate::meeting::take_fallback_note() {
         ui.meetings.sidebar_note = Some(note);
         changed = true;

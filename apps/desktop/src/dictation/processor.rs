@@ -733,14 +733,7 @@ fn voice_prompt_processed(
     );
     // A voice prompt is one request: the mode's own rewrite never runs, even
     // while its switch is off, with its model and deadline when it names one.
-    let (text, observation) = generate_observed(
-        &request,
-        profile.model.as_ref(),
-        profile.deadline,
-        cancelled,
-        &profile.name,
-        Instant::now(),
-    );
+    let (text, observation) = generate_observed(profile, &request, cancelled, Instant::now());
     let model = model_label(&observation);
     match &observation.fallback {
         None => tracing::info!(
@@ -996,6 +989,37 @@ fn generate_observed(
             .as_ref()
             .map(|model| format!("{}/{}", model.provider, model.id)),
         rewrite_prompt,
+        fallback,
+    };
+    (text, observation)
+}
+
+/// The text and observation for one generation. Used by unit tests that
+/// exercise the OpenCode path directly.
+fn observed(
+    result: Result<Generated>,
+    requested: Option<&Model>,
+    profile_name: &str,
+    elapsed: Duration,
+) -> (Option<String>, ProcessingObservation) {
+    let (text, model, fallback) = match result {
+        Ok(generated) => {
+            let trimmed = generated.text.trim();
+            let text = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+            let fallback = text
+                .is_none()
+                .then(|| "processor returned empty text".to_owned());
+            (text, generated.model, fallback)
+        }
+        Err(error) => (None, requested.cloned(), Some(error.to_string())),
+    };
+    let observation = ProcessingObservation {
+        profile: profile_name.into(),
+        latency_ms: elapsed.as_millis() as u64,
+        model: model
+            .as_ref()
+            .map(|model| format!("{}/{}", model.provider, model.id)),
+        rewrite_prompt: None,
         fallback,
     };
     (text, observation)

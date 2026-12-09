@@ -352,6 +352,7 @@ pub(crate) fn with_paster(use_it: impl FnOnce(&mut LinuxPaster) -> Result<()>) -
             Arc::default(),
             crate::terminal_paste::share(terminal_paste),
             Default::default(),
+            crate::linux::input::ShortcutKeys::default(),
         )?);
     }
     use_it(paster.as_mut().expect("made above"))

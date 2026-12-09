@@ -26,7 +26,6 @@ use crate::desktop::host::{
     DesktopAction, DesktopListenerSnapshot, DesktopShortcut, DesktopSnapshot,
     DesktopTranscriptionSnapshot, ListenerStatus,
 };
-use crate::desktop::i18n::tr_fill;
 use crate::linux::dictation::ListenerUpdate;
 use crate::linux::input::{LinuxHotkey, ListenerCommand};
 use crate::linux::service::{
