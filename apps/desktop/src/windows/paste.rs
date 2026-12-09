@@ -363,6 +363,7 @@ impl WindowsPaster {
             thread::sleep(REMOTE_DESKTOP_PASTE_DELAY);
         }
         let setting = crate::terminal_paste::load(&self.paste_with_shift);
+        let stem = target.application.clone();
         let shift = {
             let overrides = self
                 .overrides

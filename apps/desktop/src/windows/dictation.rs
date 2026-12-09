@@ -331,6 +331,7 @@ pub fn run(
     let (result_sender, results) = mpsc::channel();
     let worker_paste_with_shift = paste_with_shift.clone();
     let worker_activity = hotkey.activity.clone();
+    let capture_modes = mode_runtime.clone();
     let worker_paste_overrides = paste_overrides.clone();
     let worker = thread::Builder::new()
         .name("windows-dictation-output".into())
