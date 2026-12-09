@@ -2607,7 +2607,13 @@ fn labs_lists_every_toggle_off_by_default() {
     }
     assert!(rt.find("lab-terminal-paste").is_none(), "Windows only");
 
+    scroll_into_view(&mut rt, "lab-meetings", "scroll");
+    let saves = saved(&rt);
     tap(&mut rt, "lab-meetings");
+    assert!(
+        saved(&rt) > saves,
+        "Meetings toggle should save through the fixture host"
+    );
     assert!(rt.state.settings.meetings.enabled);
     assert!(
         rt.find("nav-meetings").is_some(),

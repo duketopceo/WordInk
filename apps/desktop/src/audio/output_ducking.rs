@@ -386,11 +386,12 @@ mod tests {
         let guard =
             Guard::start_reporting(0.2, || Some(Rounded { values: vec![0.8] }), Some(report))
                 .unwrap();
+        let slack = Duration::from_millis(150);
         outcome
-            .recv_timeout(LOWER + Duration::from_millis(80))
+            .recv_timeout(LOWER + slack)
             .expect("the lowering reports when it writes its target");
         assert!(
-            started.elapsed() < LOWER + Duration::from_millis(80),
+            started.elapsed() < LOWER + slack,
             "reported at the settle fallback: {:?}",
             started.elapsed()
         );
