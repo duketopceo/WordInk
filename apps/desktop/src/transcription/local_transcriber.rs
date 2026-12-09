@@ -929,6 +929,19 @@ impl LocalTranscriber {
         GgufTranscriber::load(selection).map(|gguf| Self::new(Inner::Gguf(Box::new(gguf))))
     }
 
+    pub(crate) fn load_cancellable(
+        selection: &TranscriptionSelection,
+        canceled: &AtomicBool,
+    ) -> Result<Self> {
+        #[cfg(target_os = "linux")]
+        if selection.model == crate::transcription::models::TranscriptionModelId::ParakeetV3Ane {
+            let _ = canceled;
+            return Self::load(selection);
+        }
+        GgufTranscriber::load_cancellable(selection, canceled)
+            .map(|gguf| Self::new(Inner::Gguf(Box::new(gguf))))
+    }
+
     fn new(inner: Inner) -> Self {
         Self {
             inner,
