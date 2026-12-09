@@ -307,14 +307,14 @@ fn live_page(p: Paint, live: &Live, s: &Onboard, which: Perm) -> El {
     let card = match which {
         Perm::Accessibility if live.accessibility_row => {
             let ax_desc = match live.accessibility {
-                ItemStatus::Stale => tr("An older Hex entry can keep this off"),
+                ItemStatus::Stale => tr("An older WordInk entry can keep this off"),
                 // macOS 27.3's list takes no dragged tile: Hex is added with +
                 // or from the Privacy & Security notification.
                 ItemStatus::Waiting if !live.accessibility_drag_supported => {
                     tr("Click the Privacy & Security notification, or add Hex with +")
                 }
                 ItemStatus::Waiting => tr("Switch on Hex in System Settings"),
-                ItemStatus::Restart => tr("Turns on when Hex restarts"),
+                ItemStatus::Restart => tr("Turns on when WordInk restarts"),
                 _ => tr("Notices the shortcut and pastes your words"),
             };
             card.children((!mic_ready).then(|| separator(p, "sep0")))
@@ -340,7 +340,7 @@ fn live_page(p: Paint, live: &Live, s: &Onboard, which: Perm) -> El {
         _ => card,
     };
     let action = if live.restart {
-        Button::new(tr("Restart Hex"))
+        Button::new(tr("Restart WordInk"))
             .variant(ButtonVariant::Contrast)
             .on_press(super::live::restart_hex)
             .build_push(k)

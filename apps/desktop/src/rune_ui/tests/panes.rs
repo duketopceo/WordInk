@@ -1428,7 +1428,7 @@ fn a_staged_dev_build_lists_its_first_changes_under_the_update() {
     }
     refresh(&mut rt);
     let shown = texts(&rt);
-    assert!(shown.iter().any(|text| text == "Release notes"));
+    assert!(shown.iter().any(|text| text == "What's new"));
     assert!(shown.iter().any(|text| text == "· Three"));
     assert!(!shown.iter().any(|text| text == "· Four"), "three at most");
     assert!(rt.find("sidebar-update-control/dot").is_some());
@@ -2204,11 +2204,11 @@ fn macos_27_3_stale_accessibility_restarts_once_then_resets() {
     rt.state.platform.accessibility_split = true;
     refresh(&mut rt);
     let shown = texts(&rt);
-    assert!(shown.iter().any(|text| text == "Restart Hex"));
+    assert!(shown.iter().any(|text| text == "Restart WordInk"));
     assert!(
         shown
             .iter()
-            .any(|text| text == "Turns on when Hex restarts")
+            .any(|text| text == "Turns on when WordInk restarts")
     );
     assert!(!shown.iter().any(|text| text == "Still grey? Fix it"));
     tap(&mut rt, "permission-accessibility-allow");
@@ -2225,7 +2225,7 @@ fn macos_27_3_stale_accessibility_restarts_once_then_resets() {
     refresh(&mut rt);
     let shown = texts(&rt);
     assert!(shown.iter().any(|text| text == "Still grey? Fix it"));
-    assert!(!shown.iter().any(|text| text == "Restart Hex"));
+    assert!(!shown.iter().any(|text| text == "Restart WordInk"));
     tap(&mut rt, "permission-accessibility-allow");
     assert_eq!(
         asked(&rt),
@@ -2239,7 +2239,7 @@ fn macos_27_3_stale_accessibility_restarts_once_then_resets() {
     rt.state.platform.accessibility_restart_done = false;
     rt.state.platform.note_stale(PermissionKind::Accessibility);
     refresh(&mut rt);
-    assert!(texts(&rt).iter().any(|text| text == "Restart Hex"));
+    assert!(texts(&rt).iter().any(|text| text == "Restart WordInk"));
     assert!(!texts(&rt).iter().any(|text| text == "Still grey? Fix it"));
 }
 
@@ -2560,6 +2560,7 @@ fn hud_lab_picks_dot_scope_processing_placement_and_level() {
 
 #[test]
 fn labs_lists_every_toggle_off_by_default() {
+    let _stable = crate::dev_build::pretend_stable();
     let mut rt = runtime("mac-production", true, (980.0, 2200.0));
     rt.state.settings.experimental.hex_microphone = false;
     rt.state.platform.hex_microphone = None;

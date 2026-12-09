@@ -351,7 +351,7 @@ fn screen_recording_row(ui: &Ui, p: Paint, view: &ScrawlView) -> Option<El> {
         "screen-recording",
         tr("Screen Recording"),
         Some(if stale {
-            tr("An older Hex entry can keep this off")
+            tr("An older WordInk entry can keep this off")
         } else {
             tr("Hex can't see your screen yet")
         }),

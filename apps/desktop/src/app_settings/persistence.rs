@@ -23,6 +23,12 @@ use crate::policy::Policy;
 static WRITER: Mutex<u64> = Mutex::new(0);
 static COMMITTED_REVISION: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(test)]
+pub(super) fn reset_revision_tracking_for_tests() {
+    COMMITTED_REVISION.store(0, Ordering::Release);
+    *WRITER.lock().unwrap_or_else(|error| error.into_inner()) = 0;
+}
+
 /// Load provenance travels with a snapshot, but isn't a preference and never
 /// participates in settings equality or serialization.
 #[derive(Clone, Debug, Default)]

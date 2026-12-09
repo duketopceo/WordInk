@@ -55,8 +55,7 @@ thread_local! {
 }
 
 /// In a test, this thread acts as a stable build until the guard drops.
-/// The window's tests use it, and they run on Linux.
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 pub(crate) fn pretend_stable() -> impl Drop {
     struct Guard;
     impl Drop for Guard {

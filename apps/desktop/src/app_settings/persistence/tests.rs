@@ -220,6 +220,7 @@ fn the_embedded_service_reads_the_saved_vocabulary() {
 #[test]
 fn a_revert_before_the_host_reloads_still_publishes_a_new_revision() {
     let _restore = RestoredRuntime;
+    super::reset_revision_tracking_for_tests();
     let file = SettingsFile::new(b"{}");
     let host = AppSettings::load_from(&file.path).unwrap();
     let mut candidate = host.clone();
@@ -314,6 +315,7 @@ struct RestoredRuntime;
 
 impl Drop for RestoredRuntime {
     fn drop(&mut self) {
+        super::reset_revision_tracking_for_tests();
         AppSettings::default().apply_runtime();
     }
 }

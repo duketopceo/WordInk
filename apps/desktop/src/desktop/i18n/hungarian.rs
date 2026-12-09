@@ -955,6 +955,10 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Mode {}", "{}. mód"),
     ("{name} already activates {conflict}. Remove it there before reassigning it.", "{name} már aktiválja ezt: {conflict}. Előbb ott távolítsa el, mielőtt újra hozzárendeli."),
     ("Could not restart Hex: {}", "Nem sikerült újraindítani a Hexet: {}"),
+    (
+        "Could not restart WordInk: {}",
+        "Nem sikerült újraindítani a WordInket: {}",
+    ),
     ("Could not start listener: {}", "Nem sikerült elindítani a figyelőt: {}"),
     ("{audio} ms audio · {inference} ms inference", "{audio} ms hang · {inference} ms következtetés"),
     ("{} ms total", "{} ms összesen"),
