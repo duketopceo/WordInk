@@ -240,7 +240,7 @@ fn the_language_capsule_switches_only_between_different_languages() {
         sent(&rt),
         [
             Request::ChooseModel { model: TranscriptionModelId::ParakeetV3, language: started },
-            Request::ChooseModel { model: TranscriptionModelId::ParakeetUnifiedEnglish, language },
+            Request::ChooseModel { model: TranscriptionModelId::ParakeetV3, language },
         ] if started == "fr" && language == "en"
     ));
     tap(&mut rt, "language-capsule");

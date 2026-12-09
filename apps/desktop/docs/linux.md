@@ -536,7 +536,9 @@ hl.bind("F10", hl.dsp.global("anomaly.hex:paste-last"))
   `bindr = , End, exec, hex dictation stop`, or one
   `bind = , End, exec, hex dictation toggle`. Pasting into a terminal needs
   **Terminal paste** (Ctrl+Shift+V) unless the terminal accepts
-  Ctrl+V.
+  Ctrl+V; `terminal_paste = auto` detects the focused terminal, and
+  `terminal_paste_overrides` names a non-terminal app that still needs
+  Shift.
 - **Wayland without the portal** (for example Sway): nothing registers global
   shortcuts. Settings lists these commands; bind them in your desktop's own
   keyboard configuration. They reach only the listener `hex start` or

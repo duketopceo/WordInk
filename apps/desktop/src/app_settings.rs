@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 #[cfg(test)]
@@ -38,6 +39,7 @@ pub use capture::*;
 pub use dictation_processing::{
     DictationMode, DictationPostProcessing, DictationProcessingSettings,
 };
+pub use dictation_processing::PostProcessingBackend;
 pub use extra_shortcuts::*;
 pub use hotkeys::*;
 pub use labs::*;
@@ -421,6 +423,12 @@ pub struct AppSettings {
     /// When the paste shortcut is Ctrl-Shift-V, for terminals (Linux and
     /// Windows): in terminals only (Auto), everywhere, or nowhere.
     pub terminal_paste: TerminalPaste,
+    /// Per-application `terminal_paste` overrides, keyed by the lowercased
+    /// Wayland app ID, any X11 `WM_CLASS` part, or the Windows executable
+    /// stem. An entry outranks `terminal_paste` for that window; the
+    /// terminal-paste shortcut still shifts regardless.
+    #[serde(default)]
+    pub terminal_paste_overrides: BTreeMap<String, TerminalPaste>,
     /// The `paste_with_shift` of settings from before `terminal_paste`.
     /// Read once: `true` becomes `TerminalPaste::Always`, and it is never
     /// written back.
@@ -573,6 +581,7 @@ impl Default for AppSettings {
             screenshots: ScreenshotSettings::default(),
             enable_on_launch: true,
             terminal_paste: TerminalPaste::Auto,
+            terminal_paste_overrides: BTreeMap::new(),
             paste_with_shift: false,
             gnome_keyboard_shortcuts: false,
             share_dictation_shortcut: false,
@@ -890,6 +899,17 @@ impl AppSettings {
         INDICATOR_POSITION.store(self.indicator_position as u8, Ordering::Relaxed);
         #[cfg(not(target_os = "macos"))]
         crate::transcription::local_transcriber::set_device(self.transcription_device);
+        crate::transcription::cloud::set_engine(
+            self.engine,
+            self.engine_model.as_deref(),
+            self.gateway_url.as_deref(),
+        );
+        crate::transcription::cloud::set_local_fallback(self.local_cloud_fallback);
+        crate::transcription::cloud::set_meeting_engine(
+            self.meeting_engine,
+            self.meeting_engine_model.as_deref(),
+        );
+        crate::transcription::cloud::set_clip_retention(self.history_retention);
         RECORDING_DUCK_VOLUME.store(self.recording_duck_volume.to_bits(), Ordering::Relaxed);
         RECORDING_AUDIO_BEHAVIOR.store(self.recording_audio_behavior.encoded(), Ordering::Relaxed);
         PAUSE_BROWSER_MEDIA.store(self.pause_browser_media, Ordering::Relaxed);
@@ -1025,6 +1045,23 @@ impl AppSettings {
             self.terminal_paste = TerminalPaste::Always;
         }
         self.paste_with_shift = false;
+    }
+
+    /// Override keys match the lowercased focused-window ID; a file that
+    /// stored them mixed-case is folded down at load.
+    pub(crate) fn normalize_terminal_paste_overrides(&mut self) {
+        if self
+            .terminal_paste_overrides
+            .keys()
+            .all(|key| key.chars().all(|c| !c.is_uppercase()))
+        {
+            return;
+        }
+        self.terminal_paste_overrides = self
+            .terminal_paste_overrides
+            .iter()
+            .map(|(app, mode)| (app.to_lowercase(), *mode))
+            .collect();
     }
 
     fn migrate_legacy_replacements(&mut self) {
@@ -2125,6 +2162,34 @@ mod tests {
         assert!(settings.hotkey_in_use(HotkeySlot::TypedText, &dictation));
         settings.typed_text_hotkey = Some(dictation);
         assert_eq!(settings.runtime_hotkeys().typed_text, None);
+    }
+
+    /// `terminal_paste_overrides` round-trips as a per-application map, is
+    /// available while empty, and folds mixed-case keys down at load.
+    #[test]
+    fn terminal_paste_overrides_round_trip_and_normalize() {
+        let mut settings: AppSettings = serde_json::from_str(
+            r#"{"terminal_paste_overrides":{"Herdr-App":"always","firefox":"never"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            settings.terminal_paste_overrides.get("Herdr-App"),
+            Some(&TerminalPaste::Always)
+        );
+        settings.normalize_terminal_paste_overrides();
+        assert_eq!(
+            settings.terminal_paste_overrides,
+            BTreeMap::from([
+                ("herdr-app".to_owned(), TerminalPaste::Always),
+                ("firefox".to_owned(), TerminalPaste::Never),
+            ])
+        );
+        let json = serde_json::to_string(&settings).unwrap();
+        assert!(json.contains("\"herdr-app\":\"always\""), "{json}");
+        assert_eq!(
+            serde_json::to_value(AppSettings::default()).unwrap()["terminal_paste_overrides"],
+            serde_json::json!({})
+        );
     }
 
     /// Labs › Terminal paste shortcut: its binding takes effect only on

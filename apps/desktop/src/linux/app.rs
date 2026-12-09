@@ -20,6 +20,7 @@ use color_eyre::Result;
 
 use crate::app_settings::{AppSettings, HotkeyBinding};
 use crate::desktop::activity::DesktopActivity;
+use crate::desktop::i18n::tr_fill;
 use crate::desktop::events::EventReader;
 use crate::desktop::host::{
     DesktopAction, DesktopListenerSnapshot, DesktopShortcut, DesktopSnapshot,
@@ -775,7 +776,12 @@ impl LinuxDesktopHost {
             self.status = ListenerStatus::CouldNotEnable;
             return;
         }
-        if !crate::desktop::onboarding::model_ready(&self.settings.transcription) {
+        let model_free = skips_model_install_check(
+            crate::transcription::cloud::route().is_some(),
+            self.settings.meetings.enabled,
+            self.settings.capture.enabled,
+        );
+        if !model_free && !crate::desktop::onboarding::model_ready(&self.settings.transcription) {
             if !self.check_selected_model() {
                 self.status = ListenerStatus::ModelRequired;
             }
@@ -907,7 +913,7 @@ impl LinuxDesktopHost {
             if let Some(marker) = reopen_marker() {
                 let _ = std::fs::remove_file(marker);
             }
-            self.error = Some(format!("Could not restart Hex: {error:#}"));
+            self.error = Some(tr_fill("Could not restart WordInk: {}", &format!("{error:#}")));
         }
         // Settings may set up the transformations workspace at any time.
         if self.personal_commands_checked_at.elapsed() >= Duration::from_secs(2) {
@@ -1496,6 +1502,10 @@ impl LinuxDesktopHost {
     }
 }
 
+fn skips_model_install_check(dictation_on_cloud: bool, meetings: bool, captures: bool) -> bool {
+    dictation_on_cloud && !meetings && !captures
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1689,6 +1699,20 @@ mod tests {
         assert!(host.listen_when_ready);
         assert_eq!(host.status, ListenerStatus::ModelRequired);
         assert!(!host.is_running());
+    }
+
+    #[test]
+    fn only_dictation_skips_the_model_install_prompt() {
+        assert!(skips_model_install_check(true, false, false));
+        assert!(
+            !skips_model_install_check(true, true, false),
+            "meetings need a model"
+        );
+        assert!(
+            !skips_model_install_check(true, false, true),
+            "captures need a model"
+        );
+        assert!(!skips_model_install_check(false, false, false));
     }
 
     #[test]

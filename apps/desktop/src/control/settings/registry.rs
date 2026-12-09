@@ -794,6 +794,11 @@ pub(super) const KEYS: &[Key] = &[
          in a transcript, as the speech model heard them (timestamps=segment|word)",
     ),
     key(
+        "labs.local_openai_rewrite",
+        Kind::Bool,
+        "Labs: a mode may rewrite dictation through a local OpenAI-compatible chat server",
+    ),
+    key(
         "labs.speakers_only",
         Kind::Bool,
         "Labs: While dictating applies only while the default output is speakers; headphones are \
@@ -1026,6 +1031,14 @@ pub(super) const KEYS: &[Key] = &[
         "terminal_paste",
         Kind::Choice(&["auto", "always", "never"]),
         "Paste with Ctrl-Shift-V: in terminals only (auto), always, or never (Linux and Windows)",
+    ),
+    key(
+        "terminal_paste_overrides",
+        Kind::Json,
+        "Paste chord per application, such as {\"herdr-app\":\"always\"}: keys are lowercased \
+         Wayland app IDs, X11 class parts, or Windows executable stems, values are \
+         terminal_paste modes; an entry outranks terminal_paste for that window (Linux and \
+         Windows)",
     ),
     key(
         "gnome_keyboard_shortcuts",

@@ -59,6 +59,7 @@ impl Processed {
                 profile: CUSTOM_TRANSFORMATIONS.into(),
                 latency_ms: 0,
                 model: None,
+                rewrite_prompt: None,
                 fallback: None,
             });
         observation.latency_ms = observation

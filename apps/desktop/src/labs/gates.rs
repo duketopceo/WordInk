@@ -633,6 +633,11 @@ pub fn drop_transcribe() -> bool {
     feature_on(Feature::DropTranscribe)
 }
 
+/// A mode may rewrite transcripts through a local OpenAI-compatible server.
+pub fn local_openai_rewrite() -> bool {
+    feature_on(Feature::LocalOpenAiRewrite)
+}
+
 /// How long the speech model may sit unused before the engine unloads it,
 /// while Labs › Free memory when idle is on.
 pub fn unload_idle() -> Option<std::time::Duration> {

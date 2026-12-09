@@ -11,7 +11,7 @@
 //! after the user confirms. Package-managed installs only learn the command to run;
 //! source builds, test builds, and installs whose administrator set
 //! `DisableUpdates` never check. Manifests are not signed: HTTPS, the
-//! manifest's SHA-256, and (macOS, Windows) the code signature are the
+//! manifest's SHA-256, and the release's Ed25519-signed `SHA256SUMS` are the
 //! integrity checks.
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -23,6 +23,9 @@ pub(crate) mod notes;
 mod platform;
 pub mod protocol;
 mod transport;
+mod wordink_release;
+#[cfg(target_os = "windows")]
+mod wordink_windows;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
@@ -35,7 +38,7 @@ use crate::desktop::host::{DesktopAction, DesktopUpdateStatus, UpdateNotes};
 use protocol::{Decision, Install};
 
 use platform::Staged;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub use platform::finish_on_launch;
 
 const APP: &str = "hex";
@@ -78,6 +81,9 @@ pub enum Method {
     /// Our installer's receipt (or, on macOS, a writable `Hex.app`): Hex
     /// downloads and stages updates itself on this channel.
     Direct { channel: String },
+    /// WordInk's per-user Windows Setup install, updated from signed release checksums.
+    #[cfg(target_os = "windows")]
+    WindowsSetup,
     /// A direct install Hex cannot replace (macOS: a read-only or translocated
     /// location); updates link to the download.
     DownloadOnly,
@@ -96,6 +102,8 @@ impl Method {
     fn distribution(&self) -> &str {
         match self {
             Self::Direct { .. } | Self::DownloadOnly => "direct",
+            #[cfg(target_os = "windows")]
+            Self::WindowsSetup => "direct",
             Self::Package(kind) => kind,
             Self::Source | Self::Unknown => "unknown",
         }
@@ -104,6 +112,8 @@ impl Method {
     fn channel(&self) -> &str {
         match self {
             Self::Direct { channel } => channel,
+            #[cfg(target_os = "windows")]
+            Self::WindowsSetup => "stable",
             _ => "stable",
         }
     }
@@ -129,17 +139,30 @@ fn disabled_status(
     }
 }
 
-/// Only Linux builds are signed (ed25519, `updater/linux.rs`), so only Linux
-/// installs itself. macOS and Windows ship unsigned until signing exists
-/// (R30): whatever this install looks like, their updater links to the
-/// release and never downloads, stages or runs anything. A checkout build
-/// stays a source build.
-fn update_method(method: Method, signed_platform: bool) -> Method {
-    if signed_platform || method == Method::Source {
-        method
-    } else {
-        Method::DownloadOnly
+/// Install layouts that can replace themselves in place keep their method;
+/// others fall back to a release download link.
+fn update_method(method: Method) -> Method {
+    match method {
+        Method::Source => method,
+        Method::Direct { .. } => method,
+        #[cfg(target_os = "windows")]
+        Method::WindowsSetup => method,
+        Method::Package(_) => method,
+        Method::DownloadOnly => method,
+        Method::Unknown => method,
     }
+}
+
+fn detected_method() -> Method {
+    #[cfg(target_os = "windows")]
+    let raw = if wordink_windows::is_managed_install() {
+        Method::WindowsSetup
+    } else {
+        platform::method()
+    };
+    #[cfg(not(target_os = "windows"))]
+    let raw = platform::method();
+    update_method(raw)
 }
 
 /// The channel the Release workflow published this build on, stamped at
@@ -173,11 +196,13 @@ fn channel(method: &Method, setting: Option<UpdateChannel>, home: &str) -> Strin
 /// The update channel this install follows and how it was installed, in
 /// words, for the diagnostics summary. Reads the install, never the network.
 pub fn install_summary() -> (String, String) {
-    let method = update_method(platform::method(), cfg!(target_os = "linux"));
+    let method = detected_method();
     let home = home_channel(&method, BUILD_CHANNEL, crate::VERSION);
     let channel = channel(&method, AppSettings::saved_update_channel(), &home);
     let install = match &method {
         Method::Direct { .. } => "direct".to_owned(),
+        #[cfg(target_os = "windows")]
+        Method::WindowsSetup => "direct (signed update)".to_owned(),
         Method::DownloadOnly => "direct (download only)".to_owned(),
         Method::Package(kind) => (*kind).to_owned(),
         Method::Source => "source build".to_owned(),
@@ -376,7 +401,7 @@ pub struct Updater {
 
 impl Updater {
     pub fn start() -> Self {
-        let method = update_method(platform::method(), cfg!(target_os = "linux"));
+        let method = detected_method();
         let disabled = disabled_status(
             option_env!("HEX_TEST_BUILD") == Some("1"),
             crate::app_paths::is_local_build(),
@@ -727,6 +752,21 @@ fn finish_restart(shared: &Shared, next: State) -> bool {
     restarted
 }
 
+// Channel switches are explicit; background checks must not downgrade the app.
+fn guard_downgrade(decision: Decision, running: &str) -> Decision {
+    if let Decision::Install {
+        reason, version, ..
+    } = &decision
+        && !matches!(reason, protocol::Reason::Switch)
+        && is_older(version, running)
+    {
+        return Decision::None {
+            reason: "older_release",
+        };
+    }
+    decision
+}
+
 fn check(
     shared: &Shared,
     method: &Method,
@@ -761,7 +801,10 @@ fn check(
         },
         channel: (!matches!(method, Method::Package(_))).then_some(home),
     };
-    let decision = protocol::decide(APP, ARTIFACT, &channel, &manifest, &install);
+    let decision = guard_downgrade(
+        protocol::decide(APP, ARTIFACT, &channel, &manifest, &install),
+        &install.version,
+    );
     tracing::info!(?decision, "update decision");
     crate::debug_log::dlog!(
         Info,
@@ -827,6 +870,21 @@ fn check(
                     });
                 return Ok(State::Download { url });
             }
+            #[cfg(target_os = "windows")]
+            if *method == Method::WindowsSetup {
+                if staged.is_none() || restarting {
+                    *lock(&shared.state) = State::Downloading;
+                }
+                let (installer, checksum) =
+                    wordink_windows::prepare(&target, &version, &user_agent, &updates)?;
+                *lock(&shared.staged) = Some(StagedUpdate {
+                    staged: platform::setup_installer(installer, checksum),
+                    sha256: target.sha256,
+                    version,
+                });
+                *lock(&shared.notes) = None;
+                return Ok(State::Ready);
+            }
             let url = protocol::resolve_url(&manifest_url, &target.url)
                 .ok_or_else(|| eyre!("the update URL {} is not usable", target.url))?;
             // A staged update stays offered while a newer one downloads in
@@ -835,8 +893,8 @@ fn check(
                 *lock(&shared.state) = State::Downloading;
             }
             transport::prune(&updates, Some(&target.sha256));
-            #[cfg(target_os = "linux")]
-            verify_linux_signature(&manifest, &manifest_url, &user_agent, &target, &updates)?;
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            wordink_release::verify_target_in_release(&version, &target, &user_agent)?;
             let file = transport::download(&url, &user_agent, &target, &updates)?;
             #[cfg(target_os = "windows")]
             let staged = download_console(&manifest, &manifest_url, &user_agent, &updates)
@@ -926,32 +984,6 @@ fn download_console(
     let url = protocol::resolve_url(manifest_url, &target.url)
         .ok_or_else(|| eyre!("the console URL {} is not usable", target.url))?;
     transport::download(&url, user_agent, target, updates).map(Some)
-}
-
-/// Checks the manifest's `<target>-sig` file: Anomaly's release key signing
-/// the SHA-256 the executable is downloaded against. Without it, whoever
-/// controls the manifest could name any executable.
-#[cfg(target_os = "linux")]
-fn verify_linux_signature(
-    manifest: &str,
-    manifest_url: &str,
-    user_agent: &str,
-    target: &protocol::Target,
-    updates: &Path,
-) -> Result<()> {
-    let manifest = protocol::parse_manifest(manifest)
-        .ok_or_else(|| eyre!("the update manifest was rejected: malformed"))?;
-    let signature = manifest
-        .release
-        .target(&platform::signature_target())
-        .ok_or_else(|| eyre!("the Linux update has no signature"))?;
-    if signature.size != 64 {
-        return Err(eyre!("the Linux update's signature is malformed"));
-    }
-    let url = protocol::resolve_url(manifest_url, &signature.url)
-        .ok_or_else(|| eyre!("the signature URL {} is not usable", signature.url))?;
-    let file = transport::download(&url, user_agent, signature, updates)?;
-    platform::verify_signature(&target.sha256, &std::fs::read(file)?)
 }
 
 /// Whether `decision` replaces the staged update: only a different release
@@ -1063,6 +1095,40 @@ fn receipt_channel(root: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_updates_do_not_downgrade() {
+        use protocol::{Decision, Reason, Target};
+        let install = |version: &str, reason| Decision::Install {
+            reason,
+            version: version.into(),
+            target: Target {
+                url: "https://example.com/app".into(),
+                size: 1,
+                sha256: "a".repeat(64),
+            },
+        };
+        assert!(matches!(
+            guard_downgrade(install("1.0.2", Reason::Update), "1.0.3"),
+            Decision::None {
+                reason: "older_release"
+            }
+        ));
+        assert!(matches!(
+            guard_downgrade(install("1.0.2", Reason::Required), "1.0.3"),
+            Decision::None {
+                reason: "older_release"
+            }
+        ));
+        assert!(matches!(
+            guard_downgrade(install("1.0.4", Reason::Update), "1.0.3"),
+            Decision::Install { .. }
+        ));
+        assert!(matches!(
+            guard_downgrade(install("1.0.2", Reason::Switch), "1.0.3"),
+            Decision::Install { .. }
+        ));
+    }
 
     fn temporary(name: &str) -> PathBuf {
         let path = std::env::temp_dir().join(format!("hex-updater-{name}-{}", std::process::id()));
@@ -1544,21 +1610,14 @@ mod tests {
     }
 
     #[test]
-    fn macos_and_windows_only_link_to_the_release() {
+    fn only_self_updating_layouts_keep_direct_updates() {
         let direct = || Method::Direct {
             channel: "stable".into(),
         };
-        // Where nothing is signed, every install kind is download-only...
-        for method in [direct(), Method::Unknown, Method::Package("aur")] {
-            assert_eq!(update_method(method, false), Method::DownloadOnly);
-        }
-        // ...except a checkout build, which its checkout updates.
-        assert_eq!(update_method(Method::Source, false), Method::Source);
-        // Linux keeps its signed, direct path.
-        assert_eq!(update_method(direct(), true), direct());
-        assert_eq!(update_method(Method::Unknown, true), Method::Unknown);
-        // Download-only is never an installing method: no staging, and the
-        // "direct" distribution carries no running-build hash.
+        assert_eq!(update_method(direct()), direct());
+        assert_eq!(update_method(Method::Source), Method::Source);
+        assert_eq!(update_method(Method::DownloadOnly), Method::DownloadOnly);
+        assert_eq!(update_method(Method::Unknown), Method::Unknown);
         assert_ne!(Method::DownloadOnly, direct());
         assert_eq!(Method::DownloadOnly.distribution(), "direct");
     }

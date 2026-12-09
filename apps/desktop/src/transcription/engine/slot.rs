@@ -9,6 +9,8 @@ use super::Model;
 /// valid for it, so a loaded model, a parked selection, a reload failure, and
 /// streaming capability can never disagree.
 pub(super) enum ModelSlot {
+    /// No local model: dictation routes to a cloud provider (Linux only).
+    CloudOnly,
     /// A model is loaded on the worker thread.
     Loaded(Box<Model>),
     /// Unloaded for idleness (Labs › Free memory when idle) or about to reload
@@ -39,14 +41,14 @@ impl ModelSlot {
     pub(super) fn model(&self) -> Option<&Model> {
         match self {
             Self::Loaded(model) => Some(model.as_ref()),
-            Self::Parked { .. } | Self::ReloadFailed { .. } => None,
+            Self::CloudOnly | Self::Parked { .. } | Self::ReloadFailed { .. } => None,
         }
     }
 
     pub(super) fn model_mut(&mut self) -> Option<&mut Model> {
         match self {
             Self::Loaded(model) => Some(model.as_mut()),
-            Self::Parked { .. } | Self::ReloadFailed { .. } => None,
+            Self::CloudOnly | Self::Parked { .. } | Self::ReloadFailed { .. } => None,
         }
     }
 
@@ -72,19 +74,20 @@ impl ModelSlot {
             Self::Parked { selection, .. } | Self::ReloadFailed { selection, .. } => {
                 Some(selection.clone())
             }
-            Self::Loaded(_) => None,
+            Self::Loaded(_) | Self::CloudOnly => None,
         }
     }
 
     pub(super) fn reload_error(&self) -> Option<&str> {
         match self {
             Self::ReloadFailed { error, .. } => Some(error.as_str()),
-            Self::Loaded(_) | Self::Parked { .. } => None,
+            Self::Loaded(_) | Self::Parked { .. } | Self::CloudOnly => None,
         }
     }
 
     pub(super) fn snapshot(&self) -> HeldState {
         match self {
+            Self::CloudOnly => HeldState::Empty,
             Self::Loaded(model) => {
                 #[cfg(not(target_os = "macos"))]
                 let backend = Some(model.backend().clone());

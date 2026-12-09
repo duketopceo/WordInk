@@ -213,3 +213,53 @@ cargo run -- app -- --snap /tmp/hex-settings.png --scene mac-settings --theme da
 - **Windows:** `%APPDATA%\hex` for settings/install state; `%LOCALAPPDATA%\hex` for
   machine-local logs, models, and annotations
 - **Linux:** `~/.local/share/hex` (or `$XDG_DATA_HOME/hex`)
+
+## WordInk Deltas Over Hex (Sync Tripwire)
+
+WordInk is a Hex fork. Periodic "Sync desktop to Hex" commits overwrite files
+upstream owns — and silently dropped the dictation→cloud dispatch once (#176).
+Before accepting a sync, verify these WordInk-only seams survived:
+
+- `transcription/cloud.rs`, `transcription/cloud/`, `transcription/recover.rs`:
+  wholly WordInk-owned; a sync should never touch them.
+- `app_settings.rs::apply_runtime`: must still call `cloud::set_engine`,
+  `set_local_fallback`, `set_meeting_engine`, `set_clip_retention`.
+- `transcription/engine.rs`: `cloud_only`, `routed`, `decide`/`take_route`,
+  `begin_routed`/`streams_routed`, `finish_routed`/`finish_cloud`,
+  `CloudFallback`/`CloudRun`/`CloudRunner`, `PendingTranscript.fallback`,
+  `start_without_model`, the `NO_LOCAL_MODEL` check in `run_offline`, and the
+  cloud-routing tests. Upstream `finish`/`finish_with` must funnel through
+  `finish_routed`.
+- `linux/dictation.rs`: `cloud::refresh_key()` + `cloud_only` start
+  (`start_without_model` ahead of `start_parked`), `ModelSwap::unloaded()`,
+  the `route_with(cloud_only)` gate on `model.want`, `attribute()` and
+  `draft.usage`.
+- `linux/app.rs`: `skips_model_install_check` on the "Model required" gate.
+- `windows/dictation.rs`: the `usage` capture + `draft.usage` record.
+- Shared `Source::Cloud`, `Transcribed.usage`, `served`, `UsageRecord` fields;
+  the `wordink keys|transcribe|meeting|compare|usage` CLI surface; Groq/
+  OpenRouter settings and the onboarding engine picker; `failed-dictations`
+  recovery. After a sync, grep the diff for these names disappearing from
+  files upstream also owns.
+
+## Future Direction
+
+See `ROADMAP.md`. Do not add hypothetical seams for roadmap items. Introduce a
+seam once there are two real adapters or a current test requires substitution.
+
+## Current Work
+
+`ROADMAP.md` is the authoritative work list. Keep these constraints visible:
+
+- Release freeze (Kit, 2026-10-22): publish no Hex release on any OS, stable or
+  staging-to-stable, and don't move `production` (it stays at `app-v2.3.1`),
+  until Kit lifts it after the Rune front end has been tested thoroughly on
+  real Macs and Windows PCs. Test builds are fine.
+- Validate public onboarding from a clean macOS account and signed Linux updates
+  on the supported Arch/i3 host.
+- Validate native Wayland on a real compatible compositor, including physical
+  portal shortcuts, the `hex` commands from a desktop keybinding,
+  focus/click-through, target paste, and tray-less shutdown.
+- Add a second real browser adapter before generalizing browser context.
+- Do not turn concrete macOS, Linux X11, or command modules into hypothetical
+  platform or plugin frameworks.

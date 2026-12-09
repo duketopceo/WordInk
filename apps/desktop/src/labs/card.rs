@@ -71,6 +71,7 @@ impl Feature {
             Self::OpenCodeInWsl => "OpenCode in WSL",
             Self::ApiProcessing => "Process API transcripts",
             Self::ApiTimestamps => "Timestamps in API transcripts",
+            Self::LocalOpenAiRewrite => "Local model rewrite",
             Self::SpeakersOnly => "Only on speakers",
             Self::MoreDictationShortcuts => "More dictation shortcuts",
             Self::PauseMenu => "Pause from menu bar",
@@ -281,6 +282,9 @@ impl Feature {
             }
             Self::ApiTimestamps => {
                 "Apps that use Hex's local API can ask when each word or phrase starts and ends"
+            }
+            Self::LocalOpenAiRewrite => {
+                "Let a mode's rewrite step call a local OpenAI-compatible chat server instead of OpenCode"
             }
             Self::SpeakersOnly => {
                 "Apply \"While dictating\" only when sound plays through speakers. Headphones are left alone."

@@ -50,7 +50,20 @@ pub struct DictationMode {
     pub neutral_voice: bool,
 }
 
-/// Persisted OpenCode rewrite settings for one mode.
+/// Which service rewrites a mode's transcript after rule-based cleanup.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PostProcessingBackend {
+    /// OpenCode's loopback HTTP API (default).
+    #[default]
+    #[serde(rename = "opencode")]
+    OpenCode,
+    /// A local OpenAI-compatible chat server (`mlx_vlm.server`, `llama-server`, …).
+    #[serde(rename = "local_openai")]
+    LocalOpenAi,
+}
+
+/// Persisted post-processing settings for one mode (OpenCode or a local model).
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default)]
 pub struct DictationPostProcessing {
@@ -60,6 +73,13 @@ pub struct DictationPostProcessing {
     pub model: Option<String>,
     pub variant: Option<String>,
     pub deadline_seconds: u64,
+    pub backend: PostProcessingBackend,
+    /// Root URL of a local OpenAI-compatible server when `backend` is `local_openai`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_base_url: Option<String>,
+    /// Model name the local server expects in `chat/completions`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_model: Option<String>,
 }
 
 impl Default for DictationPostProcessing {
@@ -70,7 +90,26 @@ impl Default for DictationPostProcessing {
             model: None,
             variant: None,
             deadline_seconds: 30,
+            backend: PostProcessingBackend::OpenCode,
+            local_base_url: None,
+            local_model: None,
         }
+    }
+}
+
+impl DictationPostProcessing {
+    /// Whether this mode calls a configured local OpenAI-compatible server.
+    pub fn uses_local_openai(&self) -> bool {
+        self.enabled
+            && self.backend == PostProcessingBackend::LocalOpenAi
+            && self
+                .local_base_url
+                .as_deref()
+                .is_some_and(|url| !url.trim().is_empty())
+            && self
+                .local_model
+                .as_deref()
+                .is_some_and(|model| !model.trim().is_empty())
     }
 }
 

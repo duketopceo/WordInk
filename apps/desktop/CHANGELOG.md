@@ -8,6 +8,15 @@ when the section is missing. See [`docs/releasing.md`](../../docs/releasing.md).
 
 ## Unreleased
 
+## 1.0.3
+
+- **Terminal dictation.** Detect the focused terminal on supported Linux
+  desktops and use its paste shortcut, including in Herdr. GNOME and KDE
+  Wayland do not report the focused application. Per-app overrides let you
+  choose the shortcut for other applications on supported desktops.
+- **Desktop update.** Incorporates the desktop sync to Hex 3.4.0 and the
+  WordInk logging fixes added since 1.0.2.
+
 ## 1.0.2
 
 - **Meeting button in the window.** The sidebar always shows "Start meeting";

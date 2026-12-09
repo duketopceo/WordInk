@@ -514,7 +514,11 @@ jobs:
           $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SKIPVULKANCHECK=1', '/TASKS=startup' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Setup exited with $($p.ExitCode)" }
           if (-not (Test-Path $exe)) { throw "$exe is not installed" }
-          $reported = (((& $exe --version) | Out-String).Trim() -split '\s+')[-1]
+          $verOut = Join-Path $env:RUNNER_TEMP 'wordink-setup-version.txt'
+          $vp = Start-Process -FilePath $exe -ArgumentList '--version' -NoNewWindow -Wait -PassThru -RedirectStandardOutput $verOut
+          if ($vp.ExitCode -ne 0) { throw "wordink --version exited with $($vp.ExitCode)" }
+          $reported = (((Get-Content -Raw $verOut) | Out-String).Trim() -split '\s+')[-1]
+          Remove-Item $verOut -ErrorAction SilentlyContinue
           if ($reported -ne $env:WORDINK_VERSION) { throw "wordink reports $reported, not $env:WORDINK_VERSION" }
           Write-Host "Setup installed wordink $reported"
           if ((Get-Content (Join-Path $dir 'install-receipt.txt') -TotalCount 1).Trim() -ne $env:WORDINK_VERSION) { throw 'install-receipt.txt does not hold the version' }
@@ -653,6 +657,7 @@ jobs:
           expected=$({
             awk '{sub(/^\*/, "", $2); print $2}' "$RUNNER_TEMP/release/SHA256SUMS"
             printf '%s\n' \
+              SHA256SUMS SHA256SUMS.sig \
               "$WORDINK_LEGACY_DMG" "$WORDINK_LEGACY_WINDOWS_SETUP" \
               "$WORDINK_LEGACY_APPIMAGE_X86_64" "$WORDINK_LEGACY_APPIMAGE_AARCH64"
           } | LC_ALL=C sort -u)
@@ -783,7 +788,11 @@ jobs:
             }
             function Test-Version {
               if (-not (Test-Path $exe)) { throw "$exe is not installed" }
-              $reported = (((& $exe --version) | Out-String).Trim() -split '\s+')[-1]
+              $verOut = Join-Path $env:RUNNER_TEMP 'wordink-smoke-version.txt'
+              $vp = Start-Process -FilePath $exe -ArgumentList '--version' -NoNewWindow -Wait -PassThru -RedirectStandardOutput $verOut
+              if ($vp.ExitCode -ne 0) { throw "wordink --version exited with $($vp.ExitCode)" }
+              $reported = (((Get-Content -Raw $verOut) | Out-String).Trim() -split '\s+')[-1]
+              Remove-Item $verOut -ErrorAction SilentlyContinue
               if ($reported -ne $env:WORDINK_VERSION) { throw "wordink reports $reported, not $env:WORDINK_VERSION" }
               Write-Host "wordink reports $reported"
             }

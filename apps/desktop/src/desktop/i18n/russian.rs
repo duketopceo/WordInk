@@ -966,6 +966,10 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Mode {}", "Режим {}"),
     ("{name} already activates {conflict}. Remove it there before reassigning it.", "{name} уже активирует режим {conflict}. Уберите его оттуда, прежде чем назначать заново."),
     ("Could not restart Hex: {}", "Не удалось перезапустить Hex: {}"),
+    (
+        "Could not restart WordInk: {}",
+        "Не удалось перезапустить WordInk: {}",
+    ),
     ("Could not start listener: {}", "Не удалось запустить прослушивание: {}"),
     ("{audio} ms audio · {inference} ms inference", "{audio} мс звука · {inference} мс обработки"),
     ("{} ms total", "Всего: {} мс"),
@@ -1326,6 +1330,12 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Another dictation shortcut that always pastes with Ctrl+Shift+V", "Ещё одно сочетание для диктовки, которое всегда вставляет через Ctrl+Shift+V"),
     ("OpenCode in WSL", "OpenCode в WSL"),
     ("Process API transcripts", "Обрабатывать транскрипты API"),
+    ("Local model rewrite", "Переписывание локальной моделью"),
+    (
+        "Let a mode's rewrite step call a local OpenAI-compatible chat server instead of OpenCode.",
+        "Шаг переписывания режима обращается к локальному chat-серверу, совместимому с OpenAI, вместо OpenCode.",
+    ),
+    ("Apps can ask Hex's local API for transcripts with Global mode's processing applied.", "Приложения могут запрашивать у локального API Hex транскрипты с обработкой глобального режима"),
     ("Timestamps in API transcripts", "Метки времени в транскриптах API"),
     ("Browser access to the local API", "Доступ браузера к локальному API"),
     ("Origins", "Источники"),

@@ -196,13 +196,17 @@ pub(crate) fn run(
     updates: mpsc::Receiver<ListenerUpdate>,
 ) -> Result<()> {
     let mut settings = settings.clone();
+    // Dictation that runs on a cloud provider loads no local model, so it works
+    // before one is downloaded.
+    crate::transcription::cloud::refresh_key();
+    let cloud_only = transcriber.is_none() && crate::transcription::cloud::route().is_some();
     // Labs › Free memory when idle: a launch with no model Settings prepared
     // for this listener starts parked, as after an idle unload, until the
     // first dictation. A prepared model starts loaded; the idle timer unloads
     // it.
     let transcriber = match transcriber {
         Some(transcriber) => Some(transcriber),
-        None if crate::labs::unload_idle().is_some() => None,
+        None if cloud_only || crate::labs::unload_idle().is_some() => None,
         None => Some(LocalTranscriber::load(
             &crate::transcription::custom_models::runnable(&settings.transcription),
         )?),
@@ -210,11 +214,15 @@ pub(crate) fn run(
     crate::transcription::speech_detector::prewarm();
     // The engine outlives the output worker, which waits on its transcripts.
     // Captures transcribe on it too, holding it weakly.
-    let mut engine = match transcriber {
-        Some(transcriber) => Arc::new(TranscriptionEngine::start(transcriber)?),
-        None => Arc::new(TranscriptionEngine::start_parked(
-            crate::transcription::custom_models::runnable(&settings.transcription),
-        )?),
+    let mut engine = if cloud_only {
+        Arc::new(TranscriptionEngine::start_without_model()?)
+    } else {
+        match transcriber {
+            Some(transcriber) => Arc::new(TranscriptionEngine::start(transcriber)?),
+            None => Arc::new(TranscriptionEngine::start_parked(
+                crate::transcription::custom_models::runnable(&settings.transcription),
+            )?),
+        }
     };
     // The local API transcribes host audio on this engine's model.
     engine.share();
@@ -243,14 +251,23 @@ pub(crate) fn run(
     let mut suppressor =
         crate::linux::audio_control::AudioSuppressor::dictation(settings.recording_audio_behavior);
     let paste_with_shift = crate::terminal_paste::share(settings.terminal_paste);
+    let paste_overrides = crate::terminal_paste::share_overrides(
+        settings.terminal_paste_overrides.clone(),
+    );
     let worker_paste_with_shift = paste_with_shift.clone();
+    let worker_paste_overrides = paste_overrides.clone();
     let paste_keys = hotkey_status.keys();
     let (jobs, job_receiver) = mpsc::sync_channel::<OutputJob>(2);
     let (result_sender, results) = mpsc::channel();
     let worker_stop = output.stop.clone();
     output.worker = Some(thread::spawn(move || {
         crate::linux::input::activity::start();
-        let mut paster = LinuxPaster::new(worker_stop.clone(), worker_paste_with_shift, paste_keys);
+        let mut paster = LinuxPaster::new(
+            worker_stop.clone(),
+            worker_paste_with_shift,
+            worker_paste_overrides,
+            paste_keys,
+        );
         let mut last_dictation: Option<LastDictation> = None;
         while let Ok(job) = job_receiver.recv() {
             if worker_stop.load(Ordering::Acquire) {
@@ -449,8 +466,11 @@ pub(crate) fn run(
     let mut next_capture_id = 0_u64;
     // Updates wait for a moment without a recording.
     let mut next_settings: Option<AppSettings> = None;
-    let mut model =
-        crate::transcription::local_transcriber::ModelSwap::new(&settings.transcription);
+    let mut model = if cloud_only {
+        crate::transcription::local_transcriber::ModelSwap::unloaded()
+    } else {
+        crate::transcription::local_transcriber::ModelSwap::new(&settings.transcription)
+    };
     let mut next_suspended: Option<bool> = None;
     // A press that arrived while the microphone was opening, or before its
     // stream's first chunk; recording starts at that chunk.
@@ -544,6 +564,10 @@ pub(crate) fn run(
                 model.want(&next.transcription);
                 toggle = next.shortcut_mode == crate::dictation::ShortcutMode::Toggle;
                 crate::terminal_paste::store_if_known(&paste_with_shift, Some(next.terminal_paste));
+                crate::terminal_paste::store_overrides(
+                    &paste_overrides,
+                    next.terminal_paste_overrides.clone(),
+                );
                 if next.indicator_position != settings.indicator_position {
                     indicator = LinuxIndicator::new(next.indicator_position);
                 }

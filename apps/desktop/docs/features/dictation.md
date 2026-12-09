@@ -559,6 +559,53 @@ does not prove the physical dictation shortcut; see the [feature index](README.m
 
 ## Sub-features
 
+### Cloud Engine
+
+Settings › Speech engine picks where each dictation transcribes: a local
+model, or a cloud provider (Groq `whisper-large-v3-turbo`, or an OpenRouter
+model). The engine decides once per capture, when the recording begins; the
+finish that follows uses the same decision.
+
+```ts
+Capture begins -> route decision (cloud::route_with)
+  ├── Auto (default) -> Groq when a Groq key resolves, else local
+  ├── Cloud -> Always that provider; a missing key fails the dictation
+  │   // with the provider's key error, it does not fall back to local
+  └── Local -> Always local
+  Cloud route -> No live stream opens (a cloud provider takes the whole clip);
+    release sends the complete 16 kHz clip over HTTPS and the transcript is
+    marked source=cloud with the provider's usage record
+  Local route -> The usual stream-or-offline finish; if the local run fails
+    and Labs › Cloud fallback is on with a resolvable key, the clip retries
+    once on that provider
+```
+
+Linux can dictate before any model is downloaded: when the listener starts
+with no prepared transcriber and a route resolves, the engine starts
+model-less and every dictation runs on the provider. The "Model required"
+gate skips the install prompt only when a route resolves and neither meetings
+nor captures are on — both still need the local model. Switching the engine
+to Local while a cloud-only listener runs loads the model in place.
+
+Consent boundary: under Auto, a resolvable Groq key sends every dictation's
+audio to Groq. Choose Local and keep Labs › Cloud fallback off to keep audio
+on the device — a configured fallback still retries a failed local run on its
+provider. Keys live in the OS
+keyring (or `WORDINK_*_API_KEY` environment variables); `wordink keys status`
+shows which resolve.
+
+Checks: `a_capture_finishes_on_the_route_its_begin_chose`,
+`a_cloud_routed_capture_opens_no_stream_even_when_the_model_streams`,
+`a_cloud_finish_returns_the_text_and_usage_without_touching_the_model`,
+`a_failed_cloud_finish_carries_the_pill_text`,
+`a_local_failure_retries_once_on_the_cloud_when_on_with_a_key`,
+`a_local_failure_makes_no_cloud_call_while_the_fallback_is_off`,
+`a_local_failure_without_a_key_surfaces_the_error_and_sends_nothing`, and
+`a_failed_cloud_retry_surfaces_the_local_error` in transcription/engine.rs;
+(Linux) `a_model_less_engine_says_no_local_model_instead_of_a_reload_failure`
+in transcription/engine.rs and `only_dictation_skips_the_model_install_prompt`
+in linux/app.rs. All use a fake cloud runner; no live provider call is made.
+
 ### Dictate Without Processing
 
 A second, optional dictation shortcut (issue 451, suggested by @ksajan). It
@@ -2743,14 +2790,22 @@ keyboard and mouse hooks in [windows/input.rs](../../src/windows/input.rs), and
 `back_to_back_dictations_join_until_input_breaks_the_session`, and
 `a_paste_joins_only_the_session_that_made_it`; no automated check pastes into a
 real Windows app.
-Labs › Terminal paste (`paste_with_shift`, off by default; on Linux it is a
-General › Advanced row) sends Ctrl+Shift+V instead, for apps that ignore
-a synthetic Ctrl+V (the herdr desktop app); a Labs › Terminal paste shortcut
-capture overrides it per paste, and Paste last dictation does not. Shift goes
+The Terminal paste setting (`terminal_paste`: `auto` / `always` / `never`,
+auto by default; Labs on Windows, a General › Advanced row on Linux) sends
+Ctrl+Shift+V instead, for apps that ignore a synthetic Ctrl+V. Auto asks for
+the focused window on both OSes — Wayland's foreign-toplevel app ID or the
+X11 class on Linux, the foreground process stem on Windows — and shifts only
+for a terminal (`is_terminal` in
+[terminal_paste.rs](../../src/terminal_paste.rs)), including Herdr. GNOME and
+KDE Wayland do not report a focused app. For other applications,
+`wordink settings set terminal_paste_overrides '{"app-id":"always"}'` sets a
+per-app `always` or `never` rule; `auto` inherits the global setting. The Labs
+› Terminal paste shortcut requests Shift per paste, and Paste last dictation
+does not. The Java games guardrail (`javaw`/`java` → Ctrl+V) still applies
+unless an explicit `always` or `never` override names the stem. Shift goes
 down after Ctrl and up
 before it; a Ctrl the user still holds is never pressed or released by Hex. A
 saved change applies to the next paste without restarting the listener.
-Java games (`javaw`/`java`) still take plain Ctrl+V, override or not.
 Source: `control_chord` in [windows/paste.rs](../../src/windows/paste.rs).
 Check: `paste_chords_press_shift_inside_control_and_leave_a_held_control_alone`
 (the synthesized key sequence only; no paste into a real Windows app).

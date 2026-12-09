@@ -82,7 +82,7 @@ Download WordInk
 │   └── one-line installers
 │       ├── Linux -> install.sh (ed25519-verified, self-updating)
 │       ├── macOS -> install-macos.sh (unsigned WordInk.app, link-only updates)
-│       └── Windows -> install.ps1 (per user, unsigned, link-only updates)
+│       └── Windows -> Setup or install.ps1 (per user; signed-checksum updates)
 └── Dev channel -> rolling desktop-dev prerelease (dev.json)
 ```
 
@@ -175,7 +175,7 @@ Launch Hex, setup incomplete              // setup.tour; every build and OS, ful
 │       it stays installed. No check; `macos_rune::quit_legacy_hex`
 ├── Setting up Hex -> speech model download starts at once  // setup.background-download
 │   ├── Model -> the selection recommended for the system's first preferred
-│   │            language (English -> Parakeet Unified English; e.g. French ->
+│   │            language (English -> Parakeet v3; e.g. French ->
 │   │            Parakeet v3, Japanese -> Whisper large-v3-turbo); when that
 │   │            language isn't English, the language capsule switches between
 │   │            English and its recommended model with one press, with no
@@ -947,8 +947,11 @@ General                                  // settings
 │   └── Off -> System default follows a Bluetooth default too; re-resolves once idle
 ├── Labs > Share dictation shortcut with other apps (Windows, off)
 │   └── On -> the hook passes the shortcut's key-down/up on instead of consuming it
-├── Terminal paste (Advanced on Linux, Labs on Windows; off)
-│   └── On -> paste sends Ctrl+Shift+V instead of Ctrl+V; applies to the next paste
+├── Terminal paste (Advanced on Linux, Labs on Windows; auto)
+│   └── auto -> Ctrl+Shift+V only into a focused terminal (Wayland app ID or
+│       X11 class; Windows foreground stem); always -> every paste; never -> Ctrl+V
+│       └── terminal_paste_overrides {"app-id": "always"|"auto"|"never"}
+│           outranks it per window, for apps that need Shift but aren't terminals
 ├── Labs > Terminal paste shortcut (Windows, Linux; off)
 │   └── On -> General shows its recorder; a capture it starts pastes with
 │       Ctrl+Shift+V whatever Terminal paste says
@@ -1626,6 +1629,8 @@ failed; no visual or installed-app startup verification is claimed.
 
 ```ts
 Hex checks the release service            // maintain.updates
+├── WordInk Windows per-user installs -> verify the release checksum signature and installer hash,
+│   then stage Setup; Restart to update installs in place and keeps settings and startup preference
 ├── 10 s after launch, hourly (Dev channel: every 10 min and on window focus), and Check for updates -> anoma.ly/release/hex/desktop/<channel>.json
 │   ├── User-Agent: hex/<build channel>/<version> (hex/dev/0.0.0-dev-171, hex/stable/2.3.1); nothing else about the install
 │   ├── Failed check -> backs off, never past hourly
@@ -1634,7 +1639,7 @@ Hex checks the release service            // maintain.updates
 │       (HEX_BUILD_CHANNEL; older builds: dev for a dev version, else the receipt's);
 │       package managers always stable
 │       └── Choosing a channel -> checks now; a staged update stays staged
-├── Versions never compared: channel's current release != running build -> take it
+├── Automatic checks do not install an older semantic version; an explicit channel switch may
 │   ├── Running build -> Linux/Windows: executable SHA-256 = target's; macOS: same version
 │   ├── Another channel than the build's -> sidebar, tray, menu bar: Switch to Stable 2.3.1
 │   │   └── Only after the user confirms -> download -> stage (never switches by itself)

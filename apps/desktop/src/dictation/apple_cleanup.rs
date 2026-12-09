@@ -134,6 +134,7 @@ pub(crate) fn observation(
         // Apple Intelligence cleans or rewrites the text on this Mac; no
         // OpenCode model runs.
         model: None,
+        rewrite_prompt: None,
         fallback,
     }
 }

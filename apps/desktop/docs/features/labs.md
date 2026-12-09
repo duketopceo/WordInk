@@ -392,7 +392,7 @@ Feature             Pane  Toggle (settings.json, hex settings)   On: what it doe
 │                                        clipboard holds only the file), and scrawl.json and summary.md still name media the zip
 │                                        leaves out, because they describe the whole capture
 │                                        // checks: slim_zip (CRC-32 vector, central-directory read-back, excludes, header rewrite,
-│                                        // a second copy); a_file_is_one_percent_encoded_uri_list_line (linux/paste.rs);
+│                                        // a_file_is_one_percent_encoded_uri_list_line (linux/paste.rs);
 │                                        // copy_capture_zip_is_its_own_switch_and_everywhere (labs.rs); not observed pasting the
 │                                        // zip into a real chat or agent app, and the Windows clipboard write is cross-compiled only
 ├── Agent tools for captures no labs.annotate_agent_tools (every OS)
@@ -421,7 +421,8 @@ Feature             Pane  Toggle (settings.json, hex settings)   On: what it doe
 │                                        // the_agents_section_needs_its_lab, installing_writes_each_checked_agents_skill,
 │                                        // an_agents_row_checks_only_that_agent, a_linked_skill_has_no_switch; not run on
 │                                        // a real Mac, and no agent read a capture after this installed the skill
-├── Terminal paste  no    paste_with_shift             (Windows) paste with Ctrl+Shift+V (#477/#478; Linux keeps it in General);
+├── Terminal paste  auto  terminal_paste               (Windows) paste with Ctrl+Shift+V (#477/#478; Linux keeps it in General);
+│                                         auto detects the focused terminal; terminal_paste_overrides maps app IDs to modes per window;
 │                                         Java games (javaw/java, e.g. Minecraft) still get Ctrl+V (#1362)
 │                                         // check: terminal_paste_sends_plain_control_v_to_java_games (windows/paste.rs)
 ├── OpenCode in WSL no    labs.opencode_in_wsl          (Windows) Modes rewriting, the Modes model picker, and Annotate's capture sends

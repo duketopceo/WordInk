@@ -299,6 +299,7 @@ pub fn apply(
     *slot = value;
     let mut candidate: AppSettings =
         serde_json::from_value(json).map_err(|error| invalid(name, &format!("{error}")))?;
+    candidate.normalize_terminal_paste_overrides();
     let mut effects = Vec::new();
     let message = format!("Set {name}");
     match key.key {
@@ -1327,6 +1328,26 @@ mod tests {
         let retention = get(&settings, "history_retention").unwrap();
         assert_eq!(retention[0].value, Value::String("week".into()));
         assert_eq!(retention[0].choices.len(), 5);
+    }
+
+    #[test]
+    fn paste_overrides_can_be_set_from_an_empty_map() {
+        let settings = AppSettings::default();
+        assert_eq!(
+            get(&settings, "terminal_paste_overrides").unwrap()[0].value,
+            serde_json::json!({})
+        );
+        let changed = apply(
+            &settings,
+            "terminal_paste_overrides",
+            r#"{"Herdr-App":"always"}"#,
+            &rules(),
+        )
+        .unwrap();
+        assert_eq!(
+            get(&changed.settings, "terminal_paste_overrides").unwrap()[0].value,
+            serde_json::json!({"herdr-app":"always"})
+        );
     }
 
     #[test]

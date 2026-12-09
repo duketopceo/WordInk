@@ -159,6 +159,25 @@ impl HistoryKind {
 /// Bounded record of the post-processing that shaped the final text.
 pub type HistoryProcessing = crate::desktop::events::DictationProcessing;
 
+/// The engine's own usage record, else a free local one named for the saved
+/// selection's model — what history stores for a dictation.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) fn usage_or_local(
+    usage: Option<UsageRecord>,
+    audio_ms: u64,
+    text: &str,
+) -> Option<UsageRecord> {
+    Some(usage.unwrap_or_else(|| {
+        UsageRecord::local(
+            crate::app_settings::transcription_selection()
+                .1
+                .model
+                .as_str(),
+            audio_ms,
+            text,
+        )
+    }))
+}
 /// One retained successful result.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct HistoryEntry {
@@ -215,12 +234,21 @@ impl HistoryEntry {
     }
 
     fn text_bytes(&self) -> usize {
+        let rewrite_prompt_bytes = |processing: Option<&HistoryProcessing>| {
+            processing
+                .and_then(|processing| processing.rewrite_prompt.as_deref())
+                .map(str::len)
+                .unwrap_or(0)
+        };
         self.raw_text.len()
             + self.final_text.len()
+            + rewrite_prompt_bytes(self.processing.as_ref())
             + self
                 .versions
                 .iter()
-                .map(HistoryVersion::text_bytes)
+                .map(|version| {
+                    version.text_bytes() + rewrite_prompt_bytes(version.processing.as_ref())
+                })
                 .sum::<usize>()
     }
 
@@ -508,6 +536,9 @@ impl HistoryStore {
                 model: processing
                     .model
                     .map(|model| truncated(&model, MAX_LABEL_BYTES)),
+                rewrite_prompt: processing
+                    .rewrite_prompt
+                    .map(|prompt| truncated(&prompt, MAX_TEXT_BYTES)),
                 fallback: processing
                     .fallback
                     .map(|fallback| truncated(&fallback, MAX_FALLBACK_BYTES)),
@@ -1110,6 +1141,7 @@ mod tests {
                 profile: "Messages".into(),
                 latency_ms: 120,
                 model: Some("anthropic/claude-haiku-4-5".into()),
+                rewrite_prompt: None,
                 fallback: None,
             }),
             audio_ms: 900,
@@ -1685,6 +1717,22 @@ mod tests {
         let oversized = "x".repeat(MAX_TEXT_BYTES + 100);
         let id = store.record(draft(&oversized), 9_999_999).unwrap().unwrap();
         assert_eq!(store.entry(id).unwrap().final_text.len(), MAX_TEXT_BYTES);
+    }
+
+    #[test]
+    fn text_bytes_counts_retained_rewrite_prompt() {
+        let path = temp_path("rewrite-prompt-bytes");
+        let mut store = HistoryStore::open(path, HistoryRetention::Forever, 0);
+        let mut saved = draft("one");
+        saved.processing = Some(HistoryProcessing {
+            profile: "Chat".into(),
+            latency_ms: 1,
+            rewrite_prompt: Some("rewrite instructions".into()),
+            fallback: None,
+        });
+        let id = store.record(saved, 0).unwrap().unwrap();
+        let entry = store.entry(id).unwrap();
+        assert!(entry.text_bytes() > entry.raw_text.len() + entry.final_text.len());
     }
 
     #[test]

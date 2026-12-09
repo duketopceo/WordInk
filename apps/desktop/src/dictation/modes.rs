@@ -159,6 +159,7 @@ pub fn history_draft(
                 profile: processing.profile.clone(),
                 latency_ms: processing.latency_ms,
                 model: processing.model.clone(),
+                rewrite_prompt: processing.rewrite_prompt.clone(),
                 fallback: processing.fallback.clone(),
             }
         }),

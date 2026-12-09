@@ -374,6 +374,7 @@ mod tests {
             profile: profile.into(),
             latency_ms,
             model: None,
+            rewrite_prompt: None,
             fallback: None,
         });
         entry
