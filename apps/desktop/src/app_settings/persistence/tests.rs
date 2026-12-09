@@ -229,7 +229,7 @@ fn a_revert_before_the_host_reloads_still_publishes_a_new_revision() {
         .update_at(&candidate, &file.path, Policy::default())
         .unwrap();
     // An external editor reverts before the host has seen the window's save.
-    fs::write(&file.path, serde_json::to_vec(&host).unwrap()).unwrap();
+    host.write_managed_to(&file.path, Policy::default()).unwrap();
     let reverted = host.refreshed().unwrap().expect("notify the window");
     assert_eq!(reverted, host);
     assert!(reverted.source.revision > window.source.revision);
