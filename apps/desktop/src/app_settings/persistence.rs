@@ -24,6 +24,9 @@ static WRITER: Mutex<u64> = Mutex::new(0);
 static COMMITTED_REVISION: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(test)]
+static REFRESH_SERIAL: Mutex<()> = Mutex::new(());
+
+#[cfg(test)]
 pub(super) fn reset_revision_tracking_for_tests() {
     COMMITTED_REVISION.store(0, Ordering::Release);
     *WRITER.lock().unwrap_or_else(|error| error.into_inner()) = 0;
