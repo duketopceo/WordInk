@@ -1758,9 +1758,13 @@ impl Worker {
     ) {
         self.running.enter(&job.cancel);
         let Some(model) = self.model() else {
-            let reason = match self.slot.reload_error() {
-                Some(error) => format!("the speech model could not be reloaded: {error}"),
-                None => "the speech model could not be reloaded".into(),
+            let reason = if matches!(self.slot, ModelSlot::CloudOnly) {
+                NO_LOCAL_MODEL.into()
+            } else {
+                match self.slot.reload_error() {
+                    Some(error) => format!("the speech model could not be reloaded: {error}"),
+                    None => "the speech model could not be reloaded".into(),
+                }
             };
             job.finish(Err(reason));
             return;

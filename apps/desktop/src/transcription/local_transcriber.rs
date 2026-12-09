@@ -1026,8 +1026,10 @@ impl LocalTranscriber {
     }
 
     pub(crate) fn refresh_stream(&mut self) {
-        if let Inner::Gguf(gguf) = &mut self.inner {
-            gguf.refresh_stream();
+        match &mut self.inner {
+            Inner::Gguf(gguf) => gguf.refresh_stream(),
+            #[cfg(target_os = "linux")]
+            Inner::Ane(_) => {}
         }
     }
 

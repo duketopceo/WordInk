@@ -155,6 +155,7 @@ impl AppSettings {
     /// `apply_for_embedded_service` from `path`, returning the settings it
     /// published so a test can assert on them without the process globals.
     pub(crate) fn apply_for_embedded_service_at(path: &Path) -> Option<Self> {
+        #[cfg_attr(target_os = "macos", allow(unused_mut))]
         let mut settings = match Self::read_from(path) {
             Ok((settings, _)) => settings,
             Err(error) => {
