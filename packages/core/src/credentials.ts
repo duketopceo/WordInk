@@ -51,7 +51,9 @@ export function resolveCredentials(
     } catch {
       throw configError(`\`endpoint\` is not a valid URL: "${endpoint}".`, "Pass your relay's base URL, e.g. \"/api/wordink\".");
     }
-    return { kind: "relay", endpoint: endpoint.replace(/\/+$/, "") };
+    let end = endpoint.length;
+    while (end > 0 && endpoint.charCodeAt(end - 1) === 47) end -= 1;
+    return { kind: "relay", endpoint: endpoint.slice(0, end) };
   }
   throw configError(
     `The ${provider} provider needs an \`endpoint\` (or a \`devKey\` on localhost).`,

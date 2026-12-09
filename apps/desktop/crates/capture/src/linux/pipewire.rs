@@ -645,7 +645,11 @@ unsafe fn first_data<'a>(buffer: *mut PwBuffer) -> Option<&'a SpaData> {
     if spa.is_null() || unsafe { (*spa).n_datas } == 0 {
         return None;
     }
-    Some(unsafe { &*(*spa).datas })
+    let datas = unsafe { (*spa).datas };
+    if datas.is_null() {
+        return None;
+    }
+    Some(unsafe { &*datas })
 }
 
 static EVENTS: StreamEvents = StreamEvents {
@@ -902,7 +906,11 @@ impl Stream {
             unsafe { (pw.pw_stream_queue_buffer)(stream, held) };
         }
         let data = unsafe { first_data(newest) }?;
-        let chunk = unsafe { data.chunk.as_ref() }?;
+        let chunk_ptr = data.chunk;
+        if chunk_ptr.is_null() {
+            return None;
+        }
+        let chunk = unsafe { &*chunk_ptr };
         if chunk.flags & 1 != 0 || data.kind == 0 {
             // Corrupted, or no memory at all (a cursor-only update).
             return None;

@@ -10,12 +10,21 @@ import { DOCS_DIR, PAGES, fillPlaceholders, release, snippet, type Release } fro
 const REPO_URL = "https://github.com/duketopceo/WordInk";
 const LANGS: Record<string, string> = { ".html": "html", ".sh": "sh", ".ts": "ts", ".tsx": "tsx" };
 
+function stripHtmlTags(text: string): string {
+  let out = text;
+  let prev = "";
+  while (out !== prev) {
+    prev = out;
+    out = out.replace(/<[^>]+>/g, "");
+  }
+  return out;
+}
+
 function slugify(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/<[^>]+>/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
+  let slug = stripHtmlTags(text).toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  while (slug.startsWith("-")) slug = slug.slice(1);
+  while (slug.endsWith("-")) slug = slug.slice(0, -1);
+  return slug;
 }
 
 const marked = new Marked({

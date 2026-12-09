@@ -29,23 +29,50 @@ const TYPES = {
 /** In-flight Hub downloads, so browsers loading the same file in parallel share one fetch. */
 const downloads = new Map();
 
+const HUB_ORIGIN = "https://huggingface.co";
+
+/** Only allow read-through paths on the public Hub (blocks scheme/userinfo tricks). */
+function hubRelPath(raw) {
+  const stripped = raw.replace(/^\/+/, "");
+  if (
+    !stripped ||
+    stripped.includes("..") ||
+    stripped.includes("\\") ||
+    /[\0\r\n]/.test(stripped) ||
+    /^https?:/i.test(stripped) ||
+    stripped.includes("@")
+  ) {
+    throw Object.assign(new Error("bad hub path"), { status: 400 });
+  }
+  const url = new URL(stripped, `${HUB_ORIGIN}/`);
+  if (url.origin !== HUB_ORIGIN) {
+    throw Object.assign(new Error("bad hub host"), { status: 400 });
+  }
+  return url.pathname.replace(/^\/+/, "");
+}
+
 async function fromHub(path) {
-  const file = join(modelCache, path);
+  const rel = hubRelPath(path);
+  const file = join(modelCache, rel);
   try {
     return await readFile(file);
   } catch {
-    let download = downloads.get(path);
+    let download = downloads.get(rel);
     if (!download) {
       download = (async () => {
-        const res = await fetch(`https://huggingface.co/${path}`);
+        const url = new URL(rel, `${HUB_ORIGIN}/`);
+        if (url.origin !== HUB_ORIGIN) {
+          throw Object.assign(new Error("bad hub host"), { status: 400 });
+        }
+        const res = await fetch(url);
         if (!res.ok) throw Object.assign(new Error(`hub ${res.status}`), { status: res.status });
         const body = Buffer.from(await res.arrayBuffer());
         await mkdir(dirname(file), { recursive: true });
         await writeFile(`${file}.part`, body);
         await rename(`${file}.part`, file);
         return body;
-      })().finally(() => downloads.delete(path));
-      downloads.set(path, download);
+      })().finally(() => downloads.delete(rel));
+      downloads.set(rel, download);
     }
     return download;
   }

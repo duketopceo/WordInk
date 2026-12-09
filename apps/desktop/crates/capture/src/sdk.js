@@ -91,7 +91,9 @@
     // `src/ui/Pill.tsx:142` from the first stack frame in the project's own code.
     const stackSource = (stack) => {
       for (const line of String(stack || "").split("\n")) {
-        const m = line.match(/((?:https?|file):\/\/[^\s()]+?):(\d+):\d+\)?\s*$/);
+        const m = line.match(
+          /((?:https?|file):\/\/[^\s()]{1,2048}?):(\d{1,9}):\d{1,9}\)?\s*$/,
+        );
         if (!m || ignored.test(m[1])) continue;
         try {
           const path = decodeURIComponent(new URL(m[1]).pathname).replace(/^\/(@fs\/)?/, "");
@@ -110,7 +112,17 @@
     // Source locators some dev setups add (solid-devtools, react-dev-inspector, Sentry).
     const located = (el) => {
       const d = el.dataset || {};
-      if (d.sourceLoc) return { source: d.sourceLoc.replace(/^(.*:\d+):\d+$/, "$1") };
+      if (d.sourceLoc) {
+        const loc = String(d.sourceLoc);
+        const last = loc.lastIndexOf(":");
+        const prev = last > 0 ? loc.lastIndexOf(":", last - 1) : -1;
+        if (prev >= 0) {
+          const col = loc.slice(last + 1);
+          const lineNo = loc.slice(prev + 1, last);
+          if (/^\d{1,9}$/.test(col) && /^\d{1,9}$/.test(lineNo)) return { source: loc.slice(0, last) };
+        }
+        return { source: loc };
+      }
       if (d.inspectorRelativePath) return { source: d.inspectorRelativePath + (d.inspectorLine ? ":" + d.inspectorLine : "") };
       if (d.sentrySourceFile) return { component: d.sentryComponent, source: d.sentrySourceFile };
       return null;

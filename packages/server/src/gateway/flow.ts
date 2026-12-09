@@ -29,6 +29,34 @@ export interface LearnedVocabularyDiff {
 const PURE_FILLERS = ["um+", "uh+", "erm+", "ah+", "er", "hmm+"];
 const DISCOURSE_FILLERS = ["you know", "i guess", "sort of", "kind of", "like"];
 
+function phraseRegexSource(phrase: string): string {
+  return phrase
+    .trim()
+    .split(/\s+/)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("\\s+");
+}
+
+const DISCOURSE_FILLER_RES: ReadonlyArray<readonly [RegExp, string]> = DISCOURSE_FILLERS.flatMap(
+  (phrase) => {
+    const core = phraseRegexSource(phrase);
+    return [
+      [new RegExp(`(^|[.!?]\\s+)${core}\\s*,\\s*`, "gi"), "$1"],
+      [new RegExp(`,\\s*${core}\\s*,`, "gi"), ","],
+      [new RegExp(`,\\s*${core}(?=\\s*(?:[.!?]|$))`, "gi"), ""],
+    ] as const;
+  },
+);
+
+const FILLER_ALT = PURE_FILLERS.join("|");
+const PURE_FILLER_RES: ReadonlyArray<readonly [RegExp, string]> = [
+  [new RegExp(`(^|[.!?]\\s+)(?:${FILLER_ALT})(?:\\s*,)?\\s+`, "gi"), "$1"],
+  [new RegExp(`,\\s*(?:${FILLER_ALT})\\s*,`, "gi"), ""],
+  [new RegExp(`,\\s*(?:${FILLER_ALT})\\b\\s*`, "gi"), " "],
+  [new RegExp(`\\b(?:${FILLER_ALT})\\s*,\\s*`, "gi"), " "],
+  [new RegExp(`(?:^|\\s+)\\b(?:${FILLER_ALT})\\b(?=\\s|[.!?,;:]|$)`, "gi"), " "],
+] as const;
+
 /**
  * Remove spoken hesitations (`um`, `uh`, `erm`, `ah`) and comma/pause-flanked discourse fillers
  * (`like`, `you know`) while preserving real words and sentence capitalization.
@@ -44,29 +72,12 @@ export function stripFillers(text: string): string {
 
   let out = text;
 
-  // 1. Discourse fillers when flanked by commas/pauses or at the start/end with a comma.
-  for (const phrase of DISCOURSE_FILLERS) {
-    const escaped = phrase.replace(/\s+/g, "\\s+");
-    // Leading discourse filler followed by a comma: "You know, we should..." or "Like, it works"
-    out = out.replace(new RegExp(`(^|[.!?]\\s+)(?:${escaped})\\s*,\\s*`, "gi"), "$1");
-    // Comma-flanked mid-sentence discourse filler: ", like," or ", you know,"
-    out = out.replace(new RegExp(`,\\s*(?:${escaped})\\s*,`, "gi"), ",");
-    // Trailing comma + discourse filler before end or sentence punctuation
-    out = out.replace(new RegExp(`,\\s*(?:${escaped})(?=\\s*(?:[.!?]|$))`, "gi"), "");
+  for (const [re, replacement] of DISCOURSE_FILLER_RES) {
+    out = out.replace(re, replacement);
   }
-
-  // 2. Pure hesitation sounds anywhere as whole words, eating adjacent filler commas.
-  const fillerAlternation = PURE_FILLERS.join("|");
-  // At clause/sentence start with optional trailing comma: "Um, hello" -> "hello"
-  out = out.replace(new RegExp(`(^|[.!?]\\s+)(?:${fillerAlternation})(?:\\s*,)?\\s+`, "gi"), "$1");
-  // Flanked by commas: "we should, um, ship" -> "we should, ship" -> normalized below
-  out = out.replace(new RegExp(`,\\s*(?:${fillerAlternation})\\s*,`, "gi"), "");
-  // Preceded by comma: "we should, um ship"
-  out = out.replace(new RegExp(`,\\s*(?:${fillerAlternation})\\b\\s*`, "gi"), " ");
-  // Followed by comma: "we should um, ship"
-  out = out.replace(new RegExp(`\\b(?:${fillerAlternation})\\s*,\\s*`, "gi"), " ");
-  // Standalone hesitation token between words or at end
-  out = out.replace(new RegExp(`(?:^|\\s+)\\b(?:${fillerAlternation})\\b(?=\\s|[.!?,;:]|$)`, "gi"), " ");
+  for (const [re, replacement] of PURE_FILLER_RES) {
+    out = out.replace(re, replacement);
+  }
 
   out = normalizeInlineSpacing(out);
 
@@ -283,33 +294,62 @@ function buildListFromMatches(
  * Case-insensitive phrase trigger replacement (e.g. `{"my calendly": "https://example.com/alex"}`
  * expands `"send my calendly"` -> `"send https://example.com/alex"`).
  */
+function isUnicodeLetterOrNumber(ch: string): boolean {
+  return /\p{L}|\p{N}/u.test(ch);
+}
+
+/** Case-insensitive trigger match; `\s+` in triggers matches any run of whitespace in `text`. */
+function matchSnippetTrigger(text: string, start: number, trigger: string): number | null {
+  let ti = 0;
+  let pos = start;
+  const normTrigger = trigger.trim().replace(/\s+/g, " ");
+  while (ti < normTrigger.length) {
+    if (normTrigger[ti] === " ") {
+      if (pos >= text.length || !/\s/.test(text[pos]!)) return null;
+      while (pos < text.length && /\s/.test(text[pos]!)) pos += 1;
+      ti += 1;
+      while (ti < normTrigger.length && normTrigger[ti] === " ") ti += 1;
+      continue;
+    }
+    if (pos >= text.length) return null;
+    if (text[pos]!.toLocaleLowerCase() !== normTrigger[ti]!.toLocaleLowerCase()) return null;
+    pos += 1;
+    ti += 1;
+  }
+  return pos;
+}
+
 export function expandSnippets(text: string, snippets: Readonly<Record<string, string>>): string {
   if (!text) return text;
   const entries = Object.entries(snippets)
-    .map(([trigger, expansion]) => [trigger.trim(), expansion] as const)
+    .map(([trigger, expansion]) => [trigger.trim().replace(/\s+/g, " "), expansion] as const)
     .filter(([trigger]) => trigger.length > 0)
     .sort((a, b) => b[0].length - a[0].length);
 
   if (entries.length === 0) return text;
 
-  const lookup = new Map<string, string>();
-  const patterns: string[] = [];
-  for (const [trigger, expansion] of entries) {
-    const normalizedKey = trigger.toLowerCase().replace(/\s+/g, " ");
-    lookup.set(normalizedKey, expansion);
-    patterns.push(
-      trigger
-        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-        .replace(/\s+/g, "\\s+"),
-    );
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const before = i === 0 || !isUnicodeLetterOrNumber(text[i - 1]!);
+    let matched: string | undefined;
+    if (before) {
+      for (const [trigger, expansion] of entries) {
+        const end = matchSnippetTrigger(text, i, trigger);
+        if (end === null) continue;
+        if (end < text.length && isUnicodeLetterOrNumber(text[end]!)) continue;
+        out += expansion;
+        i = end;
+        matched = expansion;
+        break;
+      }
+    }
+    if (matched === undefined) {
+      out += text[i]!;
+      i += 1;
+    }
   }
-
-  const re = new RegExp(`(^|[^\\p{L}\\p{N}])(${patterns.join("|")})(?=[^\\p{L}\\p{N}]|$)`, "giu");
-  return text.replace(re, (full, prefix: string, matched: string) => {
-    const key = matched.toLowerCase().replace(/\s+/g, " ");
-    const expansion = lookup.get(key);
-    return expansion !== undefined ? `${prefix}${expansion}` : full;
-  });
+  return out;
 }
 
 const CODE_STOP_WORDS = new Set([
@@ -519,7 +559,33 @@ export function applyFlowCleanup(text: string, options: FlowOptions = {}): strin
 
 /** Neutralize a closing delimiter tag inside untrusted prompt content so it cannot end its block early. */
 function escapeTagContent(value: string, tag: string): string {
-  return value.replace(new RegExp(`</\\s*${tag}\\s*>`, "gi"), `<\\/${tag}>`);
+  const tagLower = tag.toLowerCase();
+  let out = value;
+  let prev = "";
+  while (out !== prev) {
+    prev = out;
+    let rebuilt = "";
+    let i = 0;
+    while (i < out.length) {
+      if (out[i] === "<" && out.slice(i, i + 2).toLowerCase() === "</") {
+        let j = i + 2;
+        while (j < out.length && /\s/.test(out[j]!)) j += 1;
+        const nameStart = j;
+        while (j < out.length && !/\s/.test(out[j]!) && out[j] !== ">") j += 1;
+        const name = out.slice(nameStart, j).toLowerCase();
+        while (j < out.length && out[j] !== ">") j += 1;
+        if (j < out.length && name === tagLower) {
+          rebuilt += `<\\/${tag}>`;
+          i = j + 1;
+          continue;
+        }
+      }
+      rebuilt += out[i]!;
+      i += 1;
+    }
+    out = rebuilt;
+  }
+  return out;
 }
 
 /**
