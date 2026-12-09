@@ -57,7 +57,7 @@ mod onboarding_kit;
 mod openrouter_connect;
 mod output;
 mod paste_access;
-#[cfg(hex_capture)]
+#[cfg(all(hex_capture, target_os = "macos"))]
 pub(crate) mod paste_picker;
 mod picker;
 mod platform;
@@ -690,7 +690,7 @@ pub(crate) struct Ui {
     engine_setup: onboarding_kit::EngineSetup,
     /// OpenRouter sign-in while onboarding or from General.
     openrouter: openrouter_connect::Connect,
-    #[cfg(hex_capture)]
+    #[cfg(all(hex_capture, target_os = "macos"))]
     paste_preview: paste_picker::Preview,
     capture: Capture,
     vocabulary: vocabulary::VocabularyEditor,
@@ -838,7 +838,7 @@ impl Ui {
             screenshot_folder: labs::screenshots::FolderChoice::default(),
             build_preview: None,
             deferred: None,
-            #[cfg(hex_capture)]
+            #[cfg(all(hex_capture, target_os = "macos"))]
             paste_preview: paste_picker::Preview::default(),
             capture: Capture::Idle,
             vocabulary,

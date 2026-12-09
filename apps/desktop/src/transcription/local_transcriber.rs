@@ -36,7 +36,7 @@ pub(crate) struct GgufTranscriber {
     warm_ms: u128,
     /// It loaded on the CPU because the GPU ran out of memory, as it does
     /// when another copy of a model already fills it (#1170).
-    gpu_full: bool,
+    pub(crate) gpu_full: bool,
     /// The GPU out-of-memory fallback it took mid-run, for the dictation
     /// engine to publish in Settings (#1984). Not saved.
     out_of_memory: Option<gpu_health::Failure>,
@@ -1040,7 +1040,7 @@ impl LocalTranscriber {
     }
 
     pub(crate) fn streams_buffered_parakeet(&mut self) -> bool {
-        match &self.inner {
+        match &mut self.inner {
             Inner::Gguf(gguf) => gguf.streams_buffered_parakeet(),
             #[cfg(target_os = "linux")]
             Inner::Ane(_) => false,
@@ -1102,9 +1102,17 @@ impl LocalTranscriber {
 
     pub fn warm_ms(&self) -> u128 {
         match &self.inner {
-            Inner::Gguf(gguf) => gguf.warm_ms(),
+            Inner::Gguf(gguf) => gguf.warm_ms,
             #[cfg(target_os = "linux")]
             Inner::Ane(_) => 0,
+        }
+    }
+
+    pub(crate) fn gpu_full(&self) -> bool {
+        match &self.inner {
+            Inner::Gguf(gguf) => gguf.gpu_full,
+            #[cfg(target_os = "linux")]
+            Inner::Ane(_) => false,
         }
     }
 
@@ -1317,7 +1325,7 @@ impl ModelSwap {
             SwapState::Ready {
                 selection,
                 transcriber,
-            } => (selection, transcriber.preference),
+            } => (selection, transcriber.preference()),
             SwapState::NeedsReload { selection, device } => (selection, *device),
             SwapState::Reloading {
                 wanted,
@@ -1349,11 +1357,11 @@ impl ModelSwap {
     /// because the running model fills the GPU: then it is dropped, and the
     /// engine reloads the selection once its own model is gone.
     fn place(&mut self, selection: TranscriptionSelection, transcriber: LocalTranscriber) {
-        if transcriber.gpu_full {
+        if transcriber.gpu_full() {
             tracing::info!(
                 "the GPU has no room for the new model beside the running one; loading it in its place"
             );
-            let device = transcriber.preference;
+            let device = transcriber.preference();
             drop(transcriber);
             self.state = SwapState::NeedsReload { selection, device };
         } else {
@@ -1552,7 +1560,7 @@ impl ModelSwap {
             unreachable!();
         };
         self.loaded = selection;
-        self.device = transcriber.preference;
+        self.device = transcriber.preference();
         Some(*transcriber)
     }
 
