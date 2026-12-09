@@ -475,6 +475,12 @@ function hasSentenceBreak(text: string): boolean {
 }
 
 const EMAIL_GREETINGS = ["good morning", "good afternoon", "good evening", "hello", "dear", "hey", "hi"] as const;
+function isEmailName(text: string): boolean {
+  const parts = text.split(/\s+/).filter(Boolean);
+  if (parts.length === 0 || parts.length > 3) return false;
+  return parts.every((part) => /^[a-z][a-z'-]*$/i.test(part));
+}
+
 const EMAIL_SIGN_OFFS = [
   "best regards",
   "kind regards",
@@ -518,13 +524,24 @@ function stripTrailingSignOff(working: string): { signOffBlock?: string; body: s
     const idx = lower.lastIndexOf(phrase);
     if (idx < 0) continue;
     const tail = working.slice(idx);
-    const prefixOk = idx === 0 || /[.!?,]\s*$/.test(working.slice(0, idx)) || /\s$/.test(working[idx - 1]!);
+    const prefix = working.slice(0, idx);
+    const prefixOk =
+      idx === 0 ||
+      ((prefix.endsWith(",") || prefix.endsWith(".") || prefix.endsWith("!") || prefix.endsWith("?")) &&
+        (prefix.length === 1 || /\s$/.test(prefix))) ||
+      /\s$/.test(working[idx - 1]!);
     if (!prefixOk) continue;
     const bodyCandidate = working.slice(0, idx).trim();
     if (bodyCandidate.length === 0) continue;
     let sender: string | undefined;
-  const after = tail.slice(phrase.length).trim().replace(/^[,:-]\s*/, "").replace(/[.!]+$/, "").trim();
-    if (after && /^[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*)?$/i.test(after)) sender = capitalizeWords(after);
+    let after = tail.slice(phrase.length).trim();
+    while (after.startsWith(",") || after.startsWith(":") || after.startsWith("-")) {
+      after = after.slice(1).trimStart();
+    }
+    while (after.endsWith(".") || after.endsWith("!")) {
+      after = after.slice(0, -1).trimEnd();
+    }
+    if (after && isEmailName(after)) sender = capitalizeWords(after);
     const signOffBlock = sender
       ? `${capitalizeFirstLetter(phrase)},\n${sender}`
       : `${capitalizeFirstLetter(phrase)},`;

@@ -1128,8 +1128,16 @@ impl Encoder {
             if at.is_null() {
                 break;
             }
-            // SAFETY: `at` is non-null and points at a node in the mapped coded-bitstream list.
-            let piece = unsafe { std::ptr::read(at) };
+            let mut piece = std::mem::MaybeUninit::<CodedSegment>::uninit();
+            // SAFETY: `at` is non-null; nodes are `CodedSegment`-sized records in the mapped buffer.
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    at.cast::<u8>(),
+                    piece.as_mut_ptr().cast::<u8>(),
+                    size_of::<CodedSegment>(),
+                );
+            }
+            let piece = unsafe { piece.assume_init() };
             if piece.buf.is_null() || piece.size == 0 {
                 at = piece.next;
                 continue;
