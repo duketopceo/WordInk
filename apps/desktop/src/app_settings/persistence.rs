@@ -332,14 +332,24 @@ impl AppSettings {
     /// reads never replace the settings already running.
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub(crate) fn refreshed(&self) -> Result<Option<Self>> {
+        #[cfg(test)]
+        let _serial = REFRESH_SERIAL
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         let Some(path) = self.source.path.as_deref() else {
             return Ok(None);
         };
         let (settings, issue) = Self::load_checked_from(path)?;
+        let committed = COMMITTED_REVISION.load(Ordering::Acquire);
         if issue.is_none()
-            && (!self.source.writable
-                || settings != *self
-                || self.source.revision < COMMITTED_REVISION.load(Ordering::Acquire))
+            && settings == *self
+            && self.source.revision >= committed
+            && settings.source.revision <= committed
+        {
+            return Ok(None);
+        }
+        if issue.is_none()
+            && (!self.source.writable || settings != *self || self.source.revision < committed)
         {
             if settings == *self {
                 COMMITTED_REVISION.store(settings.source.revision, Ordering::Release);

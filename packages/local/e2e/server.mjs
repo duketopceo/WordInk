@@ -44,11 +44,7 @@ function hubRelPath(raw) {
   ) {
     throw Object.assign(new Error("bad hub path"), { status: 400 });
   }
-  const url = new URL(stripped, `${HUB_ORIGIN}/`);
-  if (url.origin !== HUB_ORIGIN) {
-    throw Object.assign(new Error("bad hub host"), { status: 400 });
-  }
-  return url.pathname.replace(/^\/+/, "");
+  return stripped;
 }
 
 async function fromHub(path) {
@@ -60,11 +56,12 @@ async function fromHub(path) {
     let download = downloads.get(rel);
     if (!download) {
       download = (async () => {
-        const url = new URL(rel, `${HUB_ORIGIN}/`);
-        if (url.origin !== HUB_ORIGIN) {
-          throw Object.assign(new Error("bad hub host"), { status: 400 });
+        const prefix = `${HUB_ORIGIN}/`;
+        const target = `${prefix}${rel}`;
+        if (!target.startsWith(prefix) || target.length === prefix.length) {
+          throw Object.assign(new Error("bad hub url"), { status: 400 });
         }
-        const res = await fetch(url);
+        const res = await fetch(target, { redirect: "error" });
         if (!res.ok) throw Object.assign(new Error(`hub ${res.status}`), { status: res.status });
         const body = Buffer.from(await res.arrayBuffer());
         await mkdir(dirname(file), { recursive: true });

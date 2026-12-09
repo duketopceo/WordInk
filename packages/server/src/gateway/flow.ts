@@ -87,8 +87,7 @@ export function stripFillers(text: string): string {
   return out;
 }
 
-const CORRECTION_MARKER_RE =
-  /[,\s—-]*\b(no\s+wait|wait\s+no|actually\s+no|scratch\s+that)\b[,\s—-]*/i;
+const CORRECTION_MARKERS = ["no wait", "wait no", "actually no", "scratch that"] as const;
 
 const ANCHOR_WORDS = new Set([
   "at",
@@ -126,22 +125,60 @@ const CLAUSE_STARTERS = new Set(["i", "we", "you", "they", "he", "she", "it", "l
  * Resolve mid-sentence backtracking markers (`no wait`, `wait no`, `actually no`, `scratch that`)
  * so that dictated self-corrections collapse to the final intended phrase.
  */
+function isCorrectionBoundary(text: string, index: number): boolean {
+  const ch = text[index];
+  if (!ch) return true;
+  return !/\p{L}|\p{N}/u.test(ch);
+}
+
+function findCorrectionMarker(text: string): { start: number; end: number } | null {
+  const lower = text.toLowerCase();
+  let best: { start: number; end: number } | null = null;
+  for (const marker of CORRECTION_MARKERS) {
+    let search = 0;
+    while (search <= lower.length - marker.length) {
+      const idx = lower.indexOf(marker, search);
+      if (idx < 0) break;
+      if (
+        isCorrectionBoundary(lower, idx - 1) &&
+        isCorrectionBoundary(lower, idx + marker.length)
+      ) {
+        let start = idx;
+        let end = idx + marker.length;
+        while (start > 0 && /[,\s\u2014-]/.test(text[start - 1]!)) start -= 1;
+        while (end < text.length && /[,\s\u2014-]/.test(text[end]!)) end += 1;
+        if (!best || start < best.start) best = { start, end };
+      }
+      search = idx + 1;
+    }
+  }
+  return best;
+}
+
+function splitFirstSentence(afterRaw: string): readonly [string, string] {
+  for (let i = 0; i < afterRaw.length; i += 1) {
+    const ch = afterRaw[i]!;
+    if (ch === "." || ch === "!" || ch === "?") {
+      return [afterRaw.slice(0, i + 1).trim(), afterRaw.slice(i + 1).trim()];
+    }
+  }
+  return [afterRaw.trim(), ""];
+}
+
 export function resolveCourseCorrections(text: string): string {
   if (!text) return text;
   let current = text;
 
-  for (let guard = 0; guard < 8; guard++) {
-    const match = CORRECTION_MARKER_RE.exec(current);
-    if (!match || match.index === undefined) break;
+  for (let guard = 0; guard < 8; guard += 1) {
+    const marker = findCorrectionMarker(current);
+    if (!marker) break;
 
-    const beforeRaw = current.slice(0, match.index).trim();
-    const afterRaw = current.slice(match.index + match[0].length).trim();
+    const beforeRaw = current.slice(0, marker.start).trim();
+    const afterRaw = current.slice(marker.end).trim();
     if (!beforeRaw || !afterRaw) break;
 
-    // Split `afterRaw` into the immediate correction clause and any subsequent sentences.
-    const sentenceBoundary = /^([^.!?]+[.!?]?)(.*)$/s.exec(afterRaw);
-    const correctionPart = (sentenceBoundary?.[1] ?? afterRaw).trim();
-    const restAfter = (sentenceBoundary?.[2] ?? "").trim();
+    const [correctionPart, restAfter] = splitFirstSentence(afterRaw);
+    if (!correctionPart) break;
 
     const merged = mergeCorrection(beforeRaw, correctionPart);
     current = restAfter ? `${merged} ${restAfter}` : merged;
@@ -761,8 +798,14 @@ function tokenizeWords(input: string): string[] {
     .filter((t) => t.length > 0);
 }
 
+const TOKEN_PUNCT = new Set(".,!?;:()\"'[]{}".split(""));
+
 function cleanToken(token: string): string {
-  return token.replace(/^[.,!?;:()"'[\]{}]+|[.,!?;:()"'[\]{}]+$/g, "");
+  let start = 0;
+  let end = token.length;
+  while (start < end && TOKEN_PUNCT.has(token[start]!)) start += 1;
+  while (end > start && TOKEN_PUNCT.has(token[end - 1]!)) end -= 1;
+  return token.slice(start, end);
 }
 
 function computeLcsIndices(a: readonly string[], b: readonly string[]): { d: number; e: number }[] {
@@ -810,13 +853,35 @@ function isLearnableTerm(to: string, from: string): boolean {
 }
 
 function normalizeInlineSpacing(text: string): string {
-  return text
-    .replace(/[ \t]+/g, " ")
-    .replace(/\s+([,.;:!?])/g, "$1")
-    .replace(/([,;:!?])\s*,+/g, "$1")
-    .replace(/^[,;:\s]+/, "")
-    .replace(/\s+$/, "")
-    .trim();
+  let out = "";
+  let pendingSpace = false;
+  for (const ch of text) {
+    if (ch === " " || ch === "\t") {
+      pendingSpace = out.length > 0;
+      continue;
+    }
+    if (pendingSpace) {
+      out += " ";
+      pendingSpace = false;
+    }
+    out += ch;
+  }
+  let trimmed = out.trim();
+  while (/^[,;:]/.test(trimmed)) trimmed = trimmed.slice(1).trimStart();
+  let result = "";
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed[i]!;
+    if (/[,.;:!?]/.test(ch)) {
+      result += ch;
+      while (trimmed[i + 1] === ",") i += 1;
+      continue;
+    }
+    if ((ch === " " || ch === "\t") && i + 1 < trimmed.length && /[,.;:!?]/.test(trimmed[i + 1]!)) {
+      continue;
+    }
+    result += ch;
+  }
+  return result.trim();
 }
 
 function capitalizeFirstLetter(text: string): string {

@@ -898,14 +898,15 @@ impl Stream {
             }
             newest = buffer;
         }
-        if newest.is_null() {
+        let pw_buffer = newest;
+        if pw_buffer.is_null() {
             return None;
         }
-        let held = self.listener.held.swap(newest, Ordering::Relaxed);
+        let held = self.listener.held.swap(pw_buffer, Ordering::Relaxed);
         if !held.is_null() {
             unsafe { (pw.pw_stream_queue_buffer)(stream, held) };
         }
-        let data = unsafe { first_data(newest) }?;
+        let data = unsafe { first_data(pw_buffer) }?;
         let chunk_ptr = data.chunk;
         if chunk_ptr.is_null() {
             return None;
@@ -940,11 +941,11 @@ impl Stream {
         } else {
             (Ok(data.data.cast::<u8>().cast_const()), data.maxsize)
         };
-        let buffer = unsafe { (*newest).buffer };
-        if buffer.is_null() {
+        let spa_buffer = unsafe { (*pw_buffer).buffer };
+        if spa_buffer.is_null() {
             return None;
         }
-        let planes = unsafe { (*buffer).n_datas };
+        let planes = unsafe { (*spa_buffer).n_datas };
         Some(Frame {
             fd: data.fd,
             dmabuf,

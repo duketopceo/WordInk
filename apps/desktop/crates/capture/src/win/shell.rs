@@ -125,8 +125,9 @@ pub fn file_description(path: &Path) -> Option<String> {
     let (lang, page) = if found.as_bool() && !translation.is_null() && len >= 4 && len % 2 == 0 {
         let words = (len / 2) as usize;
         if words >= 2 {
-            // SAFETY: `len` is the translation table size in bytes; at least two UTF-16 values.
-            unsafe { (*translation, *translation.add(1)) }
+            // SAFETY: `len` is the translation table size in bytes; `words` UTF-16 entries are valid.
+            let table = unsafe { std::slice::from_raw_parts(translation, words) };
+            (table[0], table[1])
         } else {
             (0x0409, 0x04B0)
         }
