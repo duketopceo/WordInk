@@ -32,6 +32,19 @@ pub(super) fn reset_revision_tracking_for_tests() {
     *WRITER.lock().unwrap_or_else(|error| error.into_inner()) = 0;
 }
 
+#[cfg(test)]
+pub(super) fn settings_test_guard() -> (
+    std::sync::MutexGuard<'static, u64>,
+    std::sync::MutexGuard<'static, ()>,
+) {
+    (
+        WRITER.lock().unwrap_or_else(|error| error.into_inner()),
+        REFRESH_SERIAL
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()),
+    )
+}
+
 /// Load provenance travels with a snapshot, but isn't a preference and never
 /// participates in settings equality or serialization.
 #[derive(Clone, Debug, Default)]

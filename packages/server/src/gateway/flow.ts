@@ -441,10 +441,10 @@ function applyCasualTone(text: string): string {
   if (!cleaned) return cleaned;
 
   // Check if single sentence (no sentence-ending punctuation followed by another word)
-  const isSingleSentence = !/[.!?]\s+\S/.test(cleaned) && !cleaned.includes("\n");
+  const isSingleSentence = !hasSentenceBreak(cleaned) && !cleaned.includes("\n");
   let out = cleaned.toLowerCase();
   if (isSingleSentence) {
-    out = out.replace(/\.+$/, "");
+    while (out.endsWith(".")) out = out.slice(0, -1);
   }
   return out;
 }
@@ -466,6 +466,73 @@ function applyWorkTone(text: string): string {
   return ensureSentencePunctuation(capitalizeSentences(cleaned));
 }
 
+function hasSentenceBreak(text: string): boolean {
+  for (let i = 0; i < text.length - 1; i += 1) {
+    const ch = text[i]!;
+    if ((ch === "." || ch === "!" || ch === "?") && /\S/.test(text[i + 1]!)) return true;
+  }
+  return false;
+}
+
+const EMAIL_GREETINGS = ["good morning", "good afternoon", "good evening", "hello", "dear", "hey", "hi"] as const;
+const EMAIL_SIGN_OFFS = [
+  "best regards",
+  "kind regards",
+  "warm regards",
+  "many thanks",
+  "thank you",
+  "thanks",
+  "regards",
+  "sincerely",
+  "cheers",
+  "best",
+] as const;
+
+function startsWithPhrase(text: string, phrase: string): boolean {
+  return text.toLowerCase().startsWith(phrase);
+}
+
+function stripLeadingGreeting(working: string): { greetingLine?: string; body: string } {
+  for (const phrase of EMAIL_GREETINGS) {
+    if (!startsWithPhrase(working, phrase)) continue;
+    let rest = working.slice(phrase.length).trimStart();
+    let recipient = "";
+    const parts = rest.split(/\s+/);
+    if (parts[0] && /^[a-z][a-z'-]*$/i.test(parts[0]!)) {
+      recipient = ` ${capitalizeWords(parts[0]!)}`;
+      rest = rest.slice(parts[0]!.length).trimStart();
+    }
+    rest = rest.replace(/^[,:-]\s*/, "").trimStart();
+    if (rest.length === 0) return { body: working };
+    return {
+      greetingLine: `${capitalizeWords(phrase)}${recipient},`,
+      body: rest,
+    };
+  }
+  return { body: working };
+}
+
+function stripTrailingSignOff(working: string): { signOffBlock?: string; body: string } {
+  const lower = working.toLowerCase();
+  for (const phrase of EMAIL_SIGN_OFFS) {
+    const idx = lower.lastIndexOf(phrase);
+    if (idx < 0) continue;
+    const tail = working.slice(idx);
+    const prefixOk = idx === 0 || /[.!?,]\s*$/.test(working.slice(0, idx)) || /\s$/.test(working[idx - 1]!);
+    if (!prefixOk) continue;
+    const bodyCandidate = working.slice(0, idx).trim();
+    if (bodyCandidate.length === 0) continue;
+    let sender: string | undefined;
+  const after = tail.slice(phrase.length).trim().replace(/^[,:-]\s*/, "").replace(/[.!]+$/, "").trim();
+    if (after && /^[a-z][a-z'-]*(?:\s+[a-z][a-z'-]*)?$/i.test(after)) sender = capitalizeWords(after);
+    const signOffBlock = sender
+      ? `${capitalizeFirstLetter(phrase)},\n${sender}`
+      : `${capitalizeFirstLetter(phrase)},`;
+    return { signOffBlock, body: bodyCandidate };
+  }
+  return { body: working };
+}
+
 function applyEmailTone(text: string): string {
   let working = normalizeInlineSpacing(text);
   if (!working) return working;
@@ -473,30 +540,13 @@ function applyEmailTone(text: string): string {
   let greetingLine: string | undefined;
   let signOffBlock: string | undefined;
 
-  // Match leading greeting: "hi sarah", "hey team", "hello john,"
-  const greetingRe =
-    /^(hi|hey|hello|dear|good\s+morning|good\s+afternoon|good\s+evening)(?:\s+(there|team|everyone|all|[a-z][a-z'-]*))?(?:\s*[,:-]\s*|\s+)(?=[a-z])/i;
-  const gMatch = greetingRe.exec(working);
-  if (gMatch) {
-    const salutation = capitalizeWords(gMatch[1]!);
-    const recipient = gMatch[2] ? ` ${capitalizeWords(gMatch[2])}` : "";
-    greetingLine = `${salutation}${recipient},`;
-    working = working.slice(gMatch[0].length).trim();
-  }
+  const greeting = stripLeadingGreeting(working);
+  greetingLine = greeting.greetingLine;
+  working = greeting.body;
 
-  // Match trailing sign-off: "best alex", "thanks, alex", "best regards", "cheers"
-  const signOffRe =
-    /(?:^|[.!?,]\s+|\s+)(best\s+regards|kind\s+regards|warm\s+regards|many\s+thanks|thank\s+you|thanks|regards|sincerely|cheers|best)(?:\s*[,:-]?\s+([a-z][a-z'-]*(?:\s+[a-z][a-z'-]*)?))?[.!]?$/i;
-  const sMatch = signOffRe.exec(working);
-  if (sMatch && sMatch.index !== undefined && sMatch.index > 0) {
-    const bodyCandidate = working.slice(0, sMatch.index).trim();
-    if (bodyCandidate.length > 0) {
-      const phrase = capitalizeFirstLetter(sMatch[1]!.toLowerCase());
-      const sender = sMatch[2] ? capitalizeWords(sMatch[2]) : undefined;
-      signOffBlock = sender ? `${phrase},\n${sender}` : `${phrase},`;
-      working = bodyCandidate;
-    }
-  }
+  const signOff = stripTrailingSignOff(working);
+  signOffBlock = signOff.signOffBlock;
+  working = signOff.body;
 
   const formattedBody = working ? ensureSentencePunctuation(capitalizeSentences(working)) : "";
   const parts: string[] = [];

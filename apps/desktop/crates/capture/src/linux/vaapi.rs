@@ -1124,9 +1124,12 @@ impl Encoder {
             return Ok(());
         }
         let mut at = segment.cast::<CodedSegment>();
-        while !at.is_null() && written.is_ok() {
-            // SAFETY: `at` points at a node in the `vaMapBuffer` coded-bitstream linked list.
-            let piece = unsafe { at.read() };
+        while written.is_ok() {
+            if at.is_null() {
+                break;
+            }
+            // SAFETY: `at` is non-null and points at a node in the mapped coded-bitstream list.
+            let piece = unsafe { std::ptr::read(at) };
             if piece.buf.is_null() || piece.size == 0 {
                 at = piece.next;
                 continue;

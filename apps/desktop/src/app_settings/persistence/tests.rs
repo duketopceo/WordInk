@@ -220,6 +220,7 @@ fn the_embedded_service_reads_the_saved_vocabulary() {
 #[test]
 fn a_revert_before_the_host_reloads_still_publishes_a_new_revision() {
     let _restore = RestoredRuntime;
+    let _guard = super::settings_test_guard();
     super::reset_revision_tracking_for_tests();
     let file = SettingsFile::new(b"{}");
     let host = AppSettings::load_from(&file.path).unwrap();
@@ -229,7 +230,8 @@ fn a_revert_before_the_host_reloads_still_publishes_a_new_revision() {
         .update_at(&candidate, &file.path, Policy::default())
         .unwrap();
     // An external editor reverts before the host has seen the window's save.
-    host.write_managed_to(&file.path, Policy::default()).unwrap();
+    host.write_managed_to(&file.path, Policy::default())
+        .unwrap();
     let reverted = host.refreshed().unwrap().expect("notify the window");
     assert_eq!(reverted, host);
     assert!(reverted.source.revision > window.source.revision);
