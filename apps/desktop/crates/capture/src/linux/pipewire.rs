@@ -638,6 +638,9 @@ unsafe extern "C" fn on_remove_buffer(data: *mut c_void, buffer: *mut PwBuffer) 
 /// # Safety
 /// `buffer` is a live `pw_buffer`.
 unsafe fn first_data<'a>(buffer: *mut PwBuffer) -> Option<&'a SpaData> {
+    if buffer.is_null() {
+        return None;
+    }
     let spa = unsafe { (*buffer).buffer };
     if spa.is_null() || unsafe { (*spa).n_datas } == 0 {
         return None;
@@ -929,7 +932,11 @@ impl Stream {
         } else {
             (Ok(data.data.cast::<u8>().cast_const()), data.maxsize)
         };
-        let planes = unsafe { (*(*newest).buffer).n_datas };
+        let buffer = unsafe { (*newest).buffer };
+        if buffer.is_null() {
+            return None;
+        }
+        let planes = unsafe { (*buffer).n_datas };
         Some(Frame {
             fd: data.fd,
             dmabuf,

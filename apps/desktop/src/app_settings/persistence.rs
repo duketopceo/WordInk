@@ -338,6 +338,9 @@ impl AppSettings {
                 || settings != *self
                 || self.source.revision < COMMITTED_REVISION.load(Ordering::Acquire))
         {
+            if settings == *self {
+                COMMITTED_REVISION.store(settings.source.revision, Ordering::Release);
+            }
             settings.apply_runtime();
             Ok(Some(settings))
         } else {

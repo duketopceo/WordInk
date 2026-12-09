@@ -315,7 +315,6 @@ struct RestoredRuntime;
 
 impl Drop for RestoredRuntime {
     fn drop(&mut self) {
-        super::reset_revision_tracking_for_tests();
         AppSettings::default().apply_runtime();
     }
 }
@@ -1030,7 +1029,8 @@ fn launch_publishes_the_saved_selection_before_the_worker_starts() {
     .write_to(&file.path)
     .unwrap();
 
-    AppSettings::load_for_launch_at(Ok(file.path.clone()));
+    let launch = AppSettings::load_for_launch_at(Ok(file.path.clone()));
+    assert_eq!(launch.settings.transcription, saved);
     assert_eq!(crate::app_settings::transcription_selection().1, saved);
 
     // The defaults fallback publishes too, so a launch that can't read settings starts from defaults.
