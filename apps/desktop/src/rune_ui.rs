@@ -836,7 +836,7 @@ impl Ui {
             #[cfg(all(target_os = "macos", hex_capture))]
             screenshot_folder: labs::screenshots::FolderChoice::default(),
             build_preview: None,
-            #[cfg(all(target_os = "macos", hex_capture))]
+            deferred: None,
             paste_preview: paste_picker::Preview::default(),
             capture: Capture::Idle,
             vocabulary,
@@ -848,8 +848,6 @@ impl Ui {
             drop: drop_transcribe::DropTranscribe::default(),
             #[cfg(hex_capture)]
             captures: captures::CapturesPane::default(),
-            #[cfg(hex_capture)]
-            deferred: None,
             agents: scrawl::Agents::default(),
             engine_setup: onboarding_kit::EngineSetup::default(),
             openrouter: openrouter_connect::Connect::default(),

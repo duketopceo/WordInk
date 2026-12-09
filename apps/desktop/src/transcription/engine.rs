@@ -1577,10 +1577,6 @@ impl Worker {
             job.finish(Err("transcription was abandoned".into()));
             return;
         }
-        if self.model.is_none() && self.parked.is_none() {
-            job.finish(Err(NO_LOCAL_MODEL.into()));
-            return;
-        }
         let started = Instant::now();
         self.start(&job);
         self.offline(clip, offline, source, started, job);
@@ -1832,8 +1828,8 @@ mod tests {
     fn a_cloud_routed_capture_opens_no_stream_even_when_the_model_streams() {
         use crate::transcription::cloud::Provider;
         let (engine, _commands) = TranscriptionEngine::for_test();
-        assert!(engine.begin_routed(None).is_some());
-        assert!(engine.begin_routed(Some(Provider::Groq)).is_none());
+        assert!(engine.begin_routed(None, 0).is_some());
+        assert!(engine.begin_routed(Some(Provider::Groq), 0).is_none());
         assert!(engine.streams_routed(None));
         assert!(!engine.streams_routed(Some(Provider::Groq)));
     }

@@ -1468,6 +1468,7 @@ fn history_delete_confirmation_stops_when_the_pane_moves_on() {
                 audio_ms: 900,
                 inference_ms: 80,
                 total_ms: 200,
+                usage: None,
                 recording: None,
                 model: None,
             })
@@ -2626,6 +2627,7 @@ fn copy_audio_shows_only_with_its_lab_and_keep_recordings() {
             audio_ms: 900,
             inference_ms: 80,
             total_ms: 200,
+            usage: None,
             recording: Some(Recording::from_samples(vec![0.2; 1_600])),
             model: Some("Parakeet v3".into()),
         })

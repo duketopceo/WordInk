@@ -1727,6 +1727,7 @@ mod tests {
         saved.processing = Some(HistoryProcessing {
             profile: "Chat".into(),
             latency_ms: 1,
+            model: None,
             rewrite_prompt: Some("rewrite instructions".into()),
             fallback: None,
         });

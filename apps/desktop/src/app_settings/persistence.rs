@@ -155,7 +155,7 @@ impl AppSettings {
     /// `apply_for_embedded_service` from `path`, returning the settings it
     /// published so a test can assert on them without the process globals.
     pub(crate) fn apply_for_embedded_service_at(path: &Path) -> Option<Self> {
-        let settings = match Self::read_from(path) {
+        let mut settings = match Self::read_from(path) {
             Ok((settings, _)) => settings,
             Err(error) => {
                 tracing::warn!(

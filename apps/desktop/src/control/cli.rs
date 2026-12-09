@@ -809,7 +809,7 @@ fn offline_model(command: ModelCommand) -> u8 {
             println!(
                 "{}",
                 crate::transcription::local_transcriber::transcribe_wav_with_selection(
-                    &std::fs::read(&wav)?,
+                    &wav,
                     &selection(model, language)?,
                 )?
             );
