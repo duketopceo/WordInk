@@ -1332,6 +1332,14 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Process API transcripts", "Обрабатывать транскрипты API"),
     ("Local model rewrite", "Переписывание локальной моделью"),
     (
+        "Let a mode's rewrite step call a local OpenAI-compatible chat server instead of OpenCode",
+        "Шаг переписывания режима обращается к локальному чат-серверу, совместимому с OpenAI, вместо OpenCode",
+    ),
+    (
+        "Apps can ask Hex's local API for each segment's or word's start and end times.",
+        "Приложения могут запрашивать у локального API Hex время начала и конца каждого сегмента или слова.",
+    ),
+    (
         "Let a mode's rewrite step call a local OpenAI-compatible chat server instead of OpenCode.",
         "Шаг переписывания режима обращается к локальному chat-серверу, совместимому с OpenAI, вместо OpenCode.",
     ),

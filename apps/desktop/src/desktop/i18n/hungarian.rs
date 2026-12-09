@@ -1315,6 +1315,15 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Another dictation shortcut that always pastes with Ctrl+Shift+V", "Egy másik diktálási billentyűparancs, amely mindig Ctrl+Shift+V-vel illeszt be"),
     ("OpenCode in WSL", "OpenCode WSL-ben"),
     ("Process API transcripts", "API-átiratok feldolgozása"),
+    ("Local model rewrite", "Helyi modell újraírása"),
+    (
+        "Let a mode's rewrite step call a local OpenAI-compatible chat server instead of OpenCode",
+        "A mód újraírási lépése egy helyi, OpenAI-kompatibilis csevegőkiszolgálót hív az OpenCode helyett",
+    ),
+    (
+        "Apps can ask Hex's local API for each segment's or word's start and end times.",
+        "Az appok a Hex helyi API-jától kérhetik az egyes szegmensek vagy szavak kezdő- és záróidejét.",
+    ),
     ("Timestamps in API transcripts", "Időbélyegek az API-átiratokban"),
     ("Browser access to the local API", "Böngésző hozzáférése a helyi API-hoz"),
     ("Origins", "Források"),

@@ -699,6 +699,19 @@
       "title": "Timestamps in API transcripts"
     },
     {
+      "added": "2026-11-10",
+      "group": "output",
+      "groupTitle": "Output",
+      "id": "local-openai-rewrite",
+      "oses": [
+        "macos",
+        "windows",
+        "linux"
+      ],
+      "summary": "Let a mode's rewrite step call a local OpenAI-compatible chat server instead of OpenCode",
+      "title": "Local model rewrite"
+    },
+    {
       "added": "2026-11-09",
       "group": "dictation",
       "groupTitle": "Dictation",
