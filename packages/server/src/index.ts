@@ -261,9 +261,15 @@ export function createRelay(config: RelayConfig): RelayHandler {
   };
 }
 
+function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
+  return value.slice(0, end);
+}
+
 function normalizeBasePath(basePath: string | undefined): string {
   if (!basePath) return "";
-  const trimmed = basePath.replace(/\/+$/, "");
+  const trimmed = trimTrailingSlashes(basePath);
   return trimmed.startsWith("/") || trimmed === "" ? trimmed : `/${trimmed}`;
 }
 

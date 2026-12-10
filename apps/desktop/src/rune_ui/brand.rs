@@ -90,7 +90,9 @@ pub(crate) fn mark_shape(
 ) -> Shape {
     let s = size / 32.0;
     let map = |pts: Vec<Point>| -> Vec<Point> {
-        pts.into_iter().map(|[x, y]| [pad + x * s, pad + y * s]).collect()
+        pts.into_iter()
+            .map(|[x, y]| [pad + x * s, pad + y * s])
+            .collect()
     };
     let mut nib_pts = Vec::new();
     for i in 0..=8 {
@@ -107,8 +109,20 @@ pub(crate) fn mark_shape(
     if let Some((glow, strength)) = halo {
         for (pts, _) in &parts {
             shape = shape
-                .stroke_with(pts.clone(), true, 6.0 * s, LineCap::Round, glow.alpha(0.08 * strength))
-                .stroke_with(pts.clone(), true, 3.0 * s, LineCap::Round, glow.alpha(0.19 * strength));
+                .stroke_with(
+                    pts.clone(),
+                    true,
+                    6.0 * s,
+                    LineCap::Round,
+                    glow.alpha(0.08 * strength),
+                )
+                .stroke_with(
+                    pts.clone(),
+                    true,
+                    3.0 * s,
+                    LineCap::Round,
+                    glow.alpha(0.19 * strength),
+                );
         }
     }
     for (pts, color) in parts {
@@ -151,10 +165,24 @@ pub(crate) fn wordmark(key: &str, height: f32, color: Color) -> El {
         shape.stroke_with(pts, closed, w, LineCap::Round, color)
     };
     let mut sh = Shape::new();
-    sh = line(sh, &[[2.0, 4.0], [8.5, 28.0], [14.0, 12.0], [19.5, 28.0], [26.0, 4.0]], false);
+    sh = line(
+        sh,
+        &[
+            [2.0, 4.0],
+            [8.5, 28.0],
+            [14.0, 12.0],
+            [19.5, 28.0],
+            [26.0, 4.0],
+        ],
+        false,
+    );
     sh = line(sh, &ellipse(38.0, 20.0, 7.5, 8.0), true);
     sh = line(sh, &[[52.0, 28.0], [52.0, 12.0]], false);
-    sh = line(sh, &bezier([[52.0, 19.0], [52.0, 14.0], [56.0, 12.0], [61.0, 12.0]]), false);
+    sh = line(
+        sh,
+        &bezier([[52.0, 19.0], [52.0, 14.0], [56.0, 12.0], [61.0, 12.0]]),
+        false,
+    );
     sh = line(sh, &ellipse(72.0, 20.0, 8.0, 8.0), true);
     sh = line(sh, &[[80.0, 4.0], [80.0, 28.0]], false);
     sh = line(sh, &[[92.0, 4.0], [92.0, 28.0]], false);
@@ -162,7 +190,12 @@ pub(crate) fn wordmark(key: &str, height: f32, color: Color) -> El {
     sh = line(sh, &[[87.5, 28.0], [96.5, 28.0]], false);
     sh = line(sh, &[[102.0, 28.0], [102.0, 12.0]], false);
     let mut n = bezier([[102.0, 19.0], [102.0, 14.0], [106.0, 12.0], [110.0, 12.0]]);
-    n.extend(bezier([[110.0, 12.0], [115.0, 12.0], [117.0, 15.0], [117.0, 19.0]]));
+    n.extend(bezier([
+        [110.0, 12.0],
+        [115.0, 12.0],
+        [117.0, 15.0],
+        [117.0, 19.0],
+    ]));
     n.push([117.0, 28.0]);
     sh = line(sh, &n, false);
     sh = line(sh, &[[127.0, 4.0], [127.0, 28.0]], false);

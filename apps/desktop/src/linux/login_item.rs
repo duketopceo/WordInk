@@ -470,7 +470,11 @@ mod tests {
         let root = std::env::temp_dir().join(format!("hex-login-link-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         let target = root.join("target.desktop");
-        fs::write(&target, "[Desktop Entry]\nX-XDP-Autostart=io.github.duketopceo.wordink\n").unwrap();
+        fs::write(
+            &target,
+            "[Desktop Entry]\nX-XDP-Autostart=io.github.duketopceo.wordink\n",
+        )
+        .unwrap();
         assert!(ours(&read(&target).unwrap().unwrap()));
         let link = root.join("io.github.duketopceo.wordink.desktop");
         std::os::unix::fs::symlink(&target, &link).unwrap();

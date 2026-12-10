@@ -935,17 +935,32 @@ impl Encoder {
             return None;
         }
         let mut mapped = ptr::null_mut();
-        if unsafe { (va.vaMapBuffer)(display, image.buf, &mut mapped) } != 0 {
+        if unsafe { (va.vaMapBuffer)(display, image.buf, &mut mapped) } != 0 || mapped.is_null() {
             return None;
         }
+        // SAFETY: `mapped` is a live VA buffer mapping for `image.buf` until `vaUnmapBuffer`.
         let base = mapped.cast::<u8>().cast_const();
         let (luma, chroma) = (image.offsets[0] as usize, image.offsets[1] as usize);
         let (luma_pitch, chroma_pitch) = (image.pitches[0] as usize, image.pitches[1] as usize);
-        let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
-        for y in 0..height as usize {
-            for x in 0..width as usize {
+        let height_us = height as usize;
+        let width_us = width as usize;
+        let map_len = luma
+            .saturating_add(luma_pitch.saturating_mul(height_us))
+            .max(
+                chroma
+                    .saturating_add(chroma_pitch.saturating_mul((height_us + 1) / 2))
+                    .saturating_add(2),
+            );
+        let mut rgba = Vec::with_capacity(width_us * height_us * 4);
+        for y in 0..height_us {
+            for x in 0..width_us {
                 // BT.709 limited range.
-                let at = |offset: usize| f32::from(unsafe { *base.add(offset) });
+                let at = |offset: usize| {
+                    if offset >= map_len {
+                        return 0.0;
+                    }
+                    f32::from(unsafe { *base.add(offset) })
+                };
                 let l = (at(luma + y * luma_pitch + x) - 16.0) * 1.164;
                 let c = chroma + (y / 2) * chroma_pitch + (x / 2) * 2;
                 let (u, v) = (at(c) - 128.0, at(c + 1) - 128.0);
@@ -1104,11 +1119,31 @@ impl Encoder {
             "read the output",
         )?;
         let mut written = Ok(());
+        if segment.is_null() {
+            unsafe { (va.vaUnmapBuffer)(display, self.coded) };
+            return Ok(());
+        }
         let mut at = segment.cast::<CodedSegment>();
-        while !at.is_null() && written.is_ok() {
-            let piece = unsafe { &*at };
-            let bytes =
-                unsafe { std::slice::from_raw_parts(piece.buf.cast::<u8>(), piece.size as usize) };
+        while written.is_ok() {
+            if at.is_null() {
+                break;
+            }
+            let mut piece = std::mem::MaybeUninit::<CodedSegment>::uninit();
+            // SAFETY: `at` is non-null; nodes are `CodedSegment`-sized records in the mapped buffer.
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    at.cast::<u8>(),
+                    piece.as_mut_ptr().cast::<u8>(),
+                    size_of::<CodedSegment>(),
+                );
+            }
+            let piece = unsafe { piece.assume_init() };
+            if piece.buf.is_null() || piece.size == 0 {
+                at = piece.next;
+                continue;
+            }
+            let size = piece.size as usize;
+            let bytes = unsafe { std::slice::from_raw_parts(piece.buf.cast::<u8>(), size) };
             written = out.write_all(bytes);
             at = piece.next;
         }

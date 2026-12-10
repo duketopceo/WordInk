@@ -495,7 +495,12 @@ mod tests {
             ..record(1, true)
         };
         let text = state(Vec::new())
-            .with_requests(&[record(4_000, true), record(6_000, true), record(900, false), old])
+            .with_requests(&[
+                record(4_000, true),
+                record(6_000, true),
+                record(900, false),
+                old,
+            ])
             .text();
         assert!(
             text.contains("Cloud requests, last 7 days:\n- openrouter \u{b7} microsoft/mai-transcribe-2: p50 5.0 s, p95 5.9 s"),
@@ -504,6 +509,11 @@ mod tests {
         assert!(text.contains("33% errors (1 of 3 requests)"), "{text}");
         assert!(text.find("Engine:").unwrap() < text.find("Cloud requests").unwrap());
         // No requests, no section.
-        assert!(!state(Vec::new()).with_requests(&[]).text().contains("Cloud requests"));
+        assert!(
+            !state(Vec::new())
+                .with_requests(&[])
+                .text()
+                .contains("Cloud requests")
+        );
     }
 }

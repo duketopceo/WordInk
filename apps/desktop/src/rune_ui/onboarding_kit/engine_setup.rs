@@ -388,7 +388,7 @@ fn option_title(choice: Choice) -> String {
                 .parse::<TranscriptionModelId>()
                 .map(transcription_models::definition);
             match model {
-                Ok(model) => tr_fill("{} on this computer", model.name),
+                Ok(model) => tr_fill("{} on this computer", model.name.as_ref()),
                 Err(_) => tr("On this computer").to_string(),
             }
         }

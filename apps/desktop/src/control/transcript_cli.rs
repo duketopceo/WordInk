@@ -109,10 +109,10 @@ pub enum MeetingsCommand {
         md: bool,
         #[arg(long)]
         json: bool,
-        /// SubRip subtitles, one cue per speaker turn (Labs › Subtitle export).
+        /// SubRip subtitles, one cue per speaker turn.
         #[arg(long, conflicts_with_all = ["md", "json", "vtt"])]
         srt: bool,
-        /// WebVTT subtitles, one cue per speaker turn (Labs › Subtitle export).
+        /// WebVTT subtitles, one cue per speaker turn.
         #[arg(long, conflicts_with_all = ["md", "json"])]
         vtt: bool,
         /// Only entries overlapping this offset or later: mm:ss, h:mm:ss, or seconds.
@@ -145,6 +145,9 @@ pub enum MeetingsCommand {
     /// Search transcripts and notes with the same stemmed, fuzzy BM25 query as MCP.
     Search {
         query: String,
+        /// Limit the search to one meeting, by id, unique prefix, or latest.
+        #[arg(long)]
+        meeting: Option<String>,
         #[arg(long)]
         since: Option<String>,
         #[arg(long)]
@@ -169,6 +172,16 @@ pub enum MeetingsCommand {
     },
     /// Copy the last meeting's transcript to the clipboard.
     CopyLast {
+        #[command(flatten)]
+        output: crate::control::cli::Output,
+    },
+    /// Delete a finished meeting: move its exported Markdown and its recording
+    /// folder to the Trash, as the Meetings pane's Delete does. Nothing is
+    /// removed outright, and Hex asks for no confirmation; ask the person
+    /// first.
+    Delete {
+        /// The exact id `hex meetings list --json` prints.
+        id: String,
         #[command(flatten)]
         output: crate::control::cli::Output,
     },
@@ -239,7 +252,7 @@ fn history_output<'a>(
     recordings: Option<&Path>,
 ) -> Result<HistoryOutput<'a>> {
     let range = TimeRange::parse(args.since.as_deref(), args.until.as_deref(), now)?;
-    let cutoff = retention.max_age_ms().map(|age| now.saturating_sub(age));
+    let cutoff = retention.cutoff(now);
     let app = args.app.as_ref().map(|s| s.to_lowercase());
     let grep = args.grep.as_ref().map(|s| s.to_lowercase());
     let mut matching: Vec<_> = entries
@@ -324,16 +337,21 @@ fn rank_history<'a>(
 }
 
 /// Read only this setting, without loading AppSettings (which migrates and writes).
-fn retention(root: &Path) -> Result<HistoryRetention> {
+fn retention(root: &Path) -> Result<(HistoryRetention, u32)> {
     #[derive(Default, Deserialize)]
     struct Settings {
         #[serde(default)]
         history_retention: HistoryRetention,
+        #[serde(
+            default = "default_typing_wpm",
+            deserialize_with = "lenient_typing_wpm"
+        )]
+        typing_wpm: u32,
     }
     let file = match std::fs::File::open(root.join("settings.json")) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Ok(HistoryRetention::default());
+            return Ok((HistoryRetention::default(), default_typing_wpm()));
         }
         Err(error) => return Err(error).wrap_err("could not read history retention"),
     };
@@ -344,7 +362,26 @@ fn retention(root: &Path) -> Result<HistoryRetention> {
     }
     let settings: Settings = serde_json::from_slice(&bytes)
         .wrap_err("could not read history retention; settings.json is invalid")?;
-    Ok(settings.history_retention)
+    Ok((settings.history_retention, settings.typing_wpm))
+}
+
+fn default_typing_wpm() -> u32 {
+    crate::app_settings::DEFAULT_TYPING_WPM
+}
+
+/// A saved typing speed of any JSON shape: a number is clamped, and
+/// anything else (text, null, a negative number) reads as the default so one
+/// bad field never breaks `hex history`.
+fn lenient_typing_wpm<'de, D>(deserializer: D) -> std::result::Result<u32, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value
+        .as_u64()
+        .and_then(|wpm| u32::try_from(wpm).ok())
+        .map(crate::app_settings::clamp_typing_wpm)
+        .unwrap_or(default_typing_wpm()))
 }
 
 #[derive(Serialize)]
@@ -356,20 +393,50 @@ struct StatsOutput {
     /// Each engine's p50 and p95 transcription time, real-time factor,
     /// error rate and cost per audio hour over the same range.
     engines: Vec<crate::history::usage::EngineReport>,
+    /// Labs › Dictation stats' daily rollup, filled in by `wordink history
+    /// stats` after the totals; the command refuses while the lab is off, so
+    /// successful output always has it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    yearly: Option<YearlyOutput>,
+}
+
+/// The Labs › Dictation stats rollup in `wordink history stats --json`.
+#[derive(Serialize)]
+struct YearlyOutput {
+    dictations: u64,
+    words: u64,
+    audio_ms: u64,
+    hours: [u64; 24],
+    days: Vec<crate::history::daily_stats::UsageDay>,
+}
+
+impl From<&crate::history::daily_stats::Usage> for YearlyOutput {
+    fn from(usage: &crate::history::daily_stats::Usage) -> Self {
+        Self {
+            dictations: usage.dictations(),
+            words: usage.words(),
+            audio_ms: usage.audio_ms(),
+            hours: usage.hours(),
+            days: usage.days().to_vec(),
+        }
+    }
 }
 
 /// The retained entries in the range, summed up.
+#[allow(clippy::too_many_arguments)]
 fn stats_output(
     entries: &[HistoryEntry],
     requests: &[crate::transcription::cloud::request_log::RequestRecord],
     since: Option<&str>,
     until: Option<&str>,
-    retention: HistoryRetention,
+    settings: (HistoryRetention, u32),
     now: u64,
     day_of: impl Fn(u64) -> i64,
+    hour_of: impl Fn(u64) -> usize,
 ) -> Result<StatsOutput> {
+    let (retention, typing_wpm) = settings;
     let range = TimeRange::parse(since, until, now)?;
-    let cutoff = retention.max_age_ms().map(|age| now.saturating_sub(age));
+    let cutoff = retention.cutoff(now);
     let kept: Vec<&HistoryEntry> = entries
         .iter()
         .filter(|entry| cutoff.is_none_or(|cutoff| entry.timestamp_ms >= cutoff))
@@ -392,12 +459,19 @@ fn stats_output(
     .iter()
     .map(crate::history::usage::EngineReport::from)
     .collect();
-    let stats = crate::history::stats::summarize(kept.iter().copied(), day_of(now), &day_of);
+    let stats = crate::history::stats::summarize(
+        kept.iter().copied(),
+        day_of(now),
+        day_of,
+        hour_of,
+        typing_wpm,
+    );
     Ok(StatsOutput {
         version: 1,
         retention,
         stats,
         engines,
+        yearly: None,
     })
 }
 
@@ -413,24 +487,38 @@ fn require_history_stats(on: bool) -> Result<()> {
     }
 }
 
+/// Labs › Dictation stats' rollup for `hex history stats --json`. `hex
+/// history stats` refuses while the lab is off, so the field is always there.
+fn yearly_output(history: &Path, now: u64) -> YearlyOutput {
+    let usage = crate::history::daily_stats::Usage::load(
+        &crate::history::daily_stats::path(history),
+        crate::history::stats::local_day(now),
+    );
+    YearlyOutput::from(&usage)
+}
+
 /// `hex history stats`.
 fn history_stats(since: Option<&str>, until: Option<&str>, json: bool) -> Result<()> {
     require_history_stats(crate::labs::history_stats())?;
     let root = crate::app_paths::support_dir()?;
-    let entries = crate::history::read_snapshot(&root.join("history.json"))
-        .wrap_err("could not read history.json")?;
+    let history = root.join("history.json");
+    let entries =
+        crate::history::read_snapshot(&history).wrap_err("could not read history.json")?;
     let requests = crate::transcription::cloud::request_log::read(
         &root.join(crate::transcription::cloud::request_log::FILE),
     );
-    let output = stats_output(
+    let now = crate::desktop::events::now_ms();
+    let mut output = stats_output(
         &entries,
         &requests,
         since,
         until,
         retention(&root)?,
-        crate::desktop::events::now_ms(),
+        now,
         crate::history::stats::local_day,
+        crate::history::stats::local_hour,
     )?;
+    output.yearly = Some(yearly_output(&history, now));
     let mut out = io::stdout().lock();
     if json {
         return write_json(&mut out, &output);
@@ -454,6 +542,15 @@ fn stats_text(stats: &HistoryStats) -> String {
     match stats.words_per_minute {
         Some(wpm) => text.push_str(&format!("Words per minute: {wpm}\n")),
         None => text.push_str("Words per minute: unknown (no recorded audio)\n"),
+    }
+    text.push_str(&format!(
+        "Time saved: {} min (typing at {} words per minute)\n",
+        stats.time_saved_ms / 60_000,
+        stats.typing_wpm
+    ));
+    match stats.busiest_hour {
+        Some(hour) => text.push_str(&format!("Busiest hour: {hour:02}:00\n")),
+        None => text.push_str("Busiest hour: unknown\n"),
     }
     text.push_str(&format!(
         "Changed by Output: {} ({}%)\n",
@@ -498,7 +595,7 @@ pub fn history(args: &HistoryArgs) -> Result<()> {
     let output = history_output(
         &entries,
         args,
-        retention(&root)?,
+        retention(&root)?.0,
         crate::desktop::events::now_ms(),
         &crate::dictation::vocabulary::read_saved(&root),
         recordings.as_deref(),
@@ -652,9 +749,17 @@ fn meeting_list_json(
 
 pub fn meetings(command: &MeetingsCommand) -> Result<()> {
     let root = crate::app_paths::support_dir()?;
-    let library = Library::new(root.join("meetings"));
     let now = crate::desktop::events::now_ms();
-    let mut out = io::stdout().lock();
+    meetings_to(&root, command, now, io::stdout().lock())
+}
+
+fn meetings_to(
+    root: &Path,
+    command: &MeetingsCommand,
+    now: u64,
+    mut out: impl Write,
+) -> Result<()> {
+    let library = Library::new(root.join("meetings"));
     match command {
         MeetingsCommand::List(args) => {
             let query = ListQuery {
@@ -686,9 +791,6 @@ pub fn meetings(command: &MeetingsCommand) -> Result<()> {
             ..
         } => {
             let subtitles = SubtitleFormat::from_flags(*srt, *vtt);
-            if subtitles.is_some() {
-                require_subtitle_export(crate::labs::subtitle_export())?;
-            }
             let range = OffsetRange::parse(from.as_deref(), to.as_deref())?;
             let meeting = resolve(&library, id)?;
             if let Some(format) = subtitles {
@@ -746,10 +848,15 @@ pub fn meetings(command: &MeetingsCommand) -> Result<()> {
         }
         MeetingsCommand::Search {
             query,
+            meeting,
             since,
             until,
             limit,
         } => {
+            let meeting_id = meeting
+                .as_deref()
+                .map(|id| resolve(&library, id).map(|found| found.id.clone()))
+                .transpose()?;
             write!(
                 out,
                 "{}",
@@ -758,11 +865,11 @@ pub fn meetings(command: &MeetingsCommand) -> Result<()> {
                         query: query.clone(),
                         since: since.clone(),
                         until: until.clone(),
-                        meeting_id: None,
+                        meeting_id,
                         limit: *limit as usize,
                         fuzzy: true,
                         include_in_progress: true,
-                        vocabulary: crate::dictation::vocabulary::read_saved(&root),
+                        vocabulary: crate::dictation::vocabulary::read_saved(root),
                     },
                     now
                 )?
@@ -772,7 +879,8 @@ pub fn meetings(command: &MeetingsCommand) -> Result<()> {
         // `main` sends these to the running Hex.
         MeetingsCommand::Record { .. }
         | MeetingsCommand::Stop { .. }
-        | MeetingsCommand::CopyLast { .. } => Err(eyre!("this command needs the running WordInk")),
+        | MeetingsCommand::CopyLast { .. }
+        | MeetingsCommand::Delete { .. } => Err(eyre!("this command needs the running WordInk")),
     }
 }
 

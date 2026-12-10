@@ -4,6 +4,7 @@
 //   /hf/<path>              read-through proxy to https://huggingface.co/<path>, cached on disk under
 //                           $WORDINK_MODEL_CACHE (default ~/.cache/wordink-models) so reruns skip the download
 import { createServer } from "node:http";
+import https from "node:https";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -29,23 +30,67 @@ const TYPES = {
 /** In-flight Hub downloads, so browsers loading the same file in parallel share one fetch. */
 const downloads = new Map();
 
+/** Only allow read-through paths on the public Hub (blocks scheme/userinfo tricks). */
+function hubRelPath(raw) {
+  const stripped = raw.replace(/^\/+/, "");
+  if (
+    !stripped ||
+    stripped.includes("..") ||
+    stripped.includes("\\") ||
+    /[\0\r\n]/.test(stripped) ||
+    /^https?:/i.test(stripped) ||
+    stripped.includes("@")
+  ) {
+    throw Object.assign(new Error("bad hub path"), { status: 400 });
+  }
+  return stripped;
+}
+
+function hubHttpsPath(rel) {
+  return `/${rel.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+function fetchHub(rel) {
+  const hubPath = hubHttpsPath(rel);
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        hostname: "huggingface.co",
+        path: hubPath,
+        method: "GET",
+      },
+      (res) => {
+        if ((res.statusCode ?? 500) < 200 || (res.statusCode ?? 500) >= 300) {
+          reject(Object.assign(new Error(`hub ${res.statusCode}`), { status: res.statusCode ?? 502 }));
+          res.resume();
+          return;
+        }
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => resolve(Buffer.concat(chunks)));
+      },
+    );
+    req.on("error", reject);
+    req.end();
+  });
+}
+
 async function fromHub(path) {
-  const file = join(modelCache, path);
+  const rel = hubRelPath(path);
+  const file = join(modelCache, rel);
   try {
     return await readFile(file);
   } catch {
-    let download = downloads.get(path);
+    let download = downloads.get(rel);
     if (!download) {
       download = (async () => {
-        const res = await fetch(`https://huggingface.co/${path}`);
-        if (!res.ok) throw Object.assign(new Error(`hub ${res.status}`), { status: res.status });
-        const body = Buffer.from(await res.arrayBuffer());
+        const body = await fetchHub(rel);
         await mkdir(dirname(file), { recursive: true });
         await writeFile(`${file}.part`, body);
         await rename(`${file}.part`, file);
         return body;
-      })().finally(() => downloads.delete(path));
-      downloads.set(path, download);
+      })().finally(() => downloads.delete(rel));
+      downloads.set(rel, download);
     }
     return download;
   }

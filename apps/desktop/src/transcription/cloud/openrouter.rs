@@ -144,7 +144,9 @@ pub fn parse_catalogue(reply: &Value) -> Vec<Model> {
                 .pointer("/architecture/output_modalities")
                 .and_then(Value::as_array)
                 .is_some_and(|modalities| {
-                    modalities.iter().any(|m| m.as_str() == Some("transcription"))
+                    modalities
+                        .iter()
+                        .any(|m| m.as_str() == Some("transcription"))
                 });
             let prompt_usd = price(pricing.and_then(|p| p.get("prompt"))).unwrap_or(0.0);
             let completion_usd = price(pricing.and_then(|p| p.get("completion"))).unwrap_or(0.0);
@@ -192,10 +194,26 @@ pub fn bundled() -> Vec<Model> {
         usd_per_hour: Some(usd_per_hour),
     };
     vec![
-        stt("microsoft/mai-transcribe-2", "Microsoft AI: MAI-Transcribe 2", 0.10),
-        stt("mistralai/voxtral-mini-transcribe", "Mistral: Voxtral Mini Transcribe", 0.21),
-        stt("nvidia/parakeet-tdt-0.6b-v3", "NVIDIA: Parakeet TDT 0.6B v3", 0.09),
-        stt("openai/whisper-large-v3-turbo", "OpenAI: Whisper Large V3 Turbo", 0.012),
+        stt(
+            "microsoft/mai-transcribe-2",
+            "Microsoft AI: MAI-Transcribe 2",
+            0.10,
+        ),
+        stt(
+            "mistralai/voxtral-mini-transcribe",
+            "Mistral: Voxtral Mini Transcribe",
+            0.21,
+        ),
+        stt(
+            "nvidia/parakeet-tdt-0.6b-v3",
+            "NVIDIA: Parakeet TDT 0.6B v3",
+            0.09,
+        ),
+        stt(
+            "openai/whisper-large-v3-turbo",
+            "OpenAI: Whisper Large V3 Turbo",
+            0.012,
+        ),
         model(
             "google/gemini-2.5-flash",
             "Google: Gemini 2.5 Flash",
@@ -331,7 +349,9 @@ fn timed(items: Option<&Value>, text_key: &str) -> Vec<Timed> {
         .flatten()
         .filter(|item| {
             // `audio_event` entries are sounds ("(laughter)"), not speech.
-            item.get("type").and_then(Value::as_str).is_none_or(|kind| kind == "word")
+            item.get("type")
+                .and_then(Value::as_str)
+                .is_none_or(|kind| kind == "word")
         })
         .filter_map(|item| {
             let text = item.get(text_key)?.as_str()?.trim();

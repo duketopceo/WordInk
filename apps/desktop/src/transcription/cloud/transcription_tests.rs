@@ -31,9 +31,7 @@ impl Seen {
 /// extra headers, body), then sends what it saw.
 type Reply = (u16, Vec<(&'static str, &'static str)>, String);
 
-fn mock_sequence(
-    replies: Vec<Reply>,
-) -> (String, mpsc::Receiver<Vec<Seen>>) {
+fn mock_sequence(replies: Vec<Reply>) -> (String, mpsc::Receiver<Vec<Seen>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!(
         "http://{}/api/v1/audio/transcriptions",
@@ -69,7 +67,10 @@ fn mock_sequence(
                 body.len()
             );
             stream.write_all(reply.as_bytes()).unwrap();
-            seen.push(Seen { head, body: request });
+            seen.push(Seen {
+                head,
+                body: request,
+            });
         }
         let _ = sender.send(seen);
     });
@@ -107,7 +108,8 @@ fn stt_call<'a>(url: &'a str, model: &'a str) -> Call<'a> {
     call
 }
 
-const PLAIN: &str = r#"{"text":" She taught her daughter. ","usage":{"seconds":2,"cost":0.0000555}}"#;
+const PLAIN: &str =
+    r#"{"text":" She taught her daughter. ","usage":{"seconds":2,"cost":0.0000555}}"#;
 
 #[test]
 fn the_request_is_json_with_the_model_and_the_clip_as_base64_wav() {
@@ -117,7 +119,10 @@ fn the_request_is_json_with_the_model_and_the_clip_as_base64_wav() {
     assert_eq!(body["input_audio"]["format"], "wav");
     assert_eq!(body["input_audio"]["data"], openrouter::base64(&wav));
     assert!(
-        body["input_audio"]["data"].as_str().unwrap().starts_with("UklGR"),
+        body["input_audio"]["data"]
+            .as_str()
+            .unwrap()
+            .starts_with("UklGR"),
         "RIFF"
     );
     assert!(body.get("language").is_none() && body.get("response_format").is_none());
@@ -144,8 +149,17 @@ fn a_transcription_goes_to_the_endpoint_with_a_bearer_key_and_returns_text_and_c
     );
     let seen = seen.recv().unwrap();
     let request = &seen[0];
-    assert!(request.head.starts_with("POST /api/v1/audio/transcriptions"));
-    assert!(request.head.to_ascii_lowercase().contains("content-type: application/json"));
+    assert!(
+        request
+            .head
+            .starts_with("POST /api/v1/audio/transcriptions")
+    );
+    assert!(
+        request
+            .head
+            .to_ascii_lowercase()
+            .contains("content-type: application/json")
+    );
     assert!(request.head.contains("Bearer or-secret-key-123"));
     assert_eq!(request.json()["model"], MAI);
     assert_eq!(request.json()["language"], "en");
@@ -168,16 +182,28 @@ fn a_reply_without_a_cost_is_priced_from_the_catalogue_then_the_bundled_table() 
     let mut call = stt_call(&url, "acme/stt");
     call.catalogue = Some(&catalogue);
     let outcome = run_outcome_at(&call, &speech(), None).unwrap();
-    assert!((outcome.usage.cost_usd - 0.36).abs() < 1e-9, "an hour at $0.36/h");
+    assert!(
+        (outcome.usage.cost_usd - 0.36).abs() < 1e-9,
+        "an hour at $0.36/h"
+    );
     // The bundled table has MAI at $0.10/hour with no catalogue at all.
     let (url, _seen) = one(200, vec![], no_cost);
     let call = stt_call(&url, MAI);
     let outcome = run_outcome_at(&call, &speech(), None).unwrap();
-    assert!((outcome.usage.cost_usd - 0.10).abs() < 1e-9, "an hour at $0.10/h");
+    assert!(
+        (outcome.usage.cost_usd - 0.10).abs() < 1e-9,
+        "an hour at $0.10/h"
+    );
     // A model neither lists costs nothing known.
     let (url, _seen) = one(200, vec![], no_cost);
     let call = stt_call(&url, "acme/unpriced");
-    assert_eq!(run_outcome_at(&call, &speech(), None).unwrap().usage.cost_usd, 0.0);
+    assert_eq!(
+        run_outcome_at(&call, &speech(), None)
+            .unwrap()
+            .usage
+            .cost_usd,
+        0.0
+    );
 }
 
 #[test]
@@ -216,24 +242,43 @@ fn verbose_json_gives_segments_and_words_and_leaves_out_sound_tags() {
     assert!(plain.segments.is_empty() && plain.words.is_empty() && plain.cost_usd.is_none());
     // No text is no transcript; a bad cost is not a cost.
     assert!(openrouter::parse_transcription(&json!({"usage":{}})).is_none());
-    assert!(openrouter::parse_transcription(&json!({"text":"x","usage":{"cost":-1}})).unwrap().cost_usd.is_none());
+    assert!(
+        openrouter::parse_transcription(&json!({"text":"x","usage":{"cost":-1}}))
+            .unwrap()
+            .cost_usd
+            .is_none()
+    );
 }
 
 #[test]
 fn a_meeting_asks_for_verbose_json_and_a_dictation_does_not() {
     let (url, _) = one(200, vec![], "{}");
     let mut dictation = stt_call(&url, MAI);
-    tune(&mut dictation, openrouter::Kind::Transcription, Origin::Dictation);
+    tune(
+        &mut dictation,
+        openrouter::Kind::Transcription,
+        Origin::Dictation,
+    );
     assert_eq!(dictation.detail, openrouter::Detail::Plain);
-    assert_eq!((dictation.max_retries, dictation.origin), (1, Origin::Dictation));
+    assert_eq!(
+        (dictation.max_retries, dictation.origin),
+        (1, Origin::Dictation)
+    );
     let mut meeting = stt_call(&url, MAI);
-    tune(&mut meeting, openrouter::Kind::Transcription, Origin::Meeting);
+    tune(
+        &mut meeting,
+        openrouter::Kind::Transcription,
+        Origin::Meeting,
+    );
     assert_eq!(meeting.detail, openrouter::Detail::Verbose);
     assert_eq!(meeting.origin, Origin::Meeting);
     // A chat model keeps the chat request: no retries, no verbose JSON.
     let mut chat = Call::new(Provider::OpenRouter, &url, "google/gemini-2.5-flash");
     tune(&mut chat, openrouter::Kind::Chat, Origin::Meeting);
-    assert_eq!((chat.detail, chat.max_retries), (openrouter::Detail::Plain, 0));
+    assert_eq!(
+        (chat.detail, chat.max_retries),
+        (openrouter::Detail::Plain, 0)
+    );
 }
 
 #[test]
@@ -279,7 +324,8 @@ fn an_error_body_on_a_200_is_the_error_it_names() {
         run_at(&stt_call(&url, MAI), &speech(), None).unwrap_err(),
         "OpenRouter sent an unreadable reply"
     );
-    let parsed = openrouter::parse_error(r#"{"error":{"code":402,"message":"Insufficient credits"}}"#);
+    let parsed =
+        openrouter::parse_error(r#"{"error":{"code":402,"message":"Insufficient credits"}}"#);
     assert_eq!(parsed.map(|e| e.code), Some(Some(402)));
     assert!(openrouter::parse_error(r#"{"text":"x"}"#).is_none());
     assert!(openrouter::parse_error("not json").is_none());
@@ -303,10 +349,7 @@ fn a_rate_limit_is_retried_once_and_the_retry_is_counted() {
     assert!(records[0].ok());
 
     // Two failures: the second is the answer, and it is logged as a failure.
-    let (url, _seen) = mock_sequence(vec![
-        (503, vec![], "{}".into()),
-        (503, vec![], "{}".into()),
-    ]);
+    let (url, _seen) = mock_sequence(vec![(503, vec![], "{}".into()), (503, vec![], "{}".into())]);
     let mut call = stt_call(&url, MAI);
     call.max_retries = 1;
     call.request_log = Some(&log);
@@ -330,7 +373,11 @@ fn a_rate_limit_is_retried_once_and_the_retry_is_counted() {
 #[test]
 fn a_refused_verbose_request_is_sent_again_as_plain_json() {
     let (url, seen) = mock_sequence(vec![
-        (400, vec![], r#"{"error":{"code":400,"message":"verbose_json unsupported"}}"#.into()),
+        (
+            400,
+            vec![],
+            r#"{"error":{"code":400,"message":"verbose_json unsupported"}}"#.into(),
+        ),
         (200, vec![], PLAIN.into()),
     ]);
     let mut call = stt_call(&url, MAI);
@@ -376,7 +423,10 @@ fn every_request_is_logged_with_its_ids_size_time_and_cost_but_no_secret_or_text
     // A key, a header, audio or the transcript is never in the file.
     let file = std::fs::read_to_string(&log).unwrap();
     for secret in ["or-secret-key-123", "Bearer", "UklGR", "She taught"] {
-        assert!(!file.contains(secret), "a fixture secret reached the request log");
+        assert!(
+            !file.contains(secret),
+            "a fixture secret reached the request log"
+        );
     }
 }
 
@@ -395,13 +445,20 @@ fn a_failed_request_is_logged_with_its_class_and_status() {
     assert_eq!(record.cost_usd, None);
 
     // No server: no status, an unreachable class.
-    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     let url = format!("http://127.0.0.1:{port}/x");
     let mut call = stt_call(&url, MAI);
     call.request_log = Some(&log);
     assert!(run_at(&call, &speech(), None).is_err());
     let record = &request_log::read(&log)[1];
-    assert_eq!((record.status, record.error_class.as_deref()), (None, Some("unreachable")));
+    assert_eq!(
+        (record.status, record.error_class.as_deref()),
+        (None, Some("unreachable"))
+    );
 }
 
 #[test]
@@ -410,7 +467,11 @@ fn a_request_that_was_never_sent_is_not_logged() {
     let mut call = stt_call("http://127.0.0.1:9/x", MAI);
     call.key = None;
     call.request_log = Some(&log);
-    assert!(run_at(&call, &speech(), None).unwrap_err().contains("no OpenRouter key"));
+    assert!(
+        run_at(&call, &speech(), None)
+            .unwrap_err()
+            .contains("no OpenRouter key")
+    );
     let too_long = vec![0.0; 12_600_000];
     call.key = Some("k");
     assert!(run_at(&call, &too_long, None).is_err());
@@ -434,7 +495,13 @@ fn the_chat_path_is_logged_as_chat_and_other_providers_as_transcription() {
     let records = request_log::read(&log);
     assert_eq!(records[0].endpoint_kind, "chat");
     assert_eq!(records[0].generation_id.as_deref(), Some("gen-chat-1"));
-    assert_eq!((records[1].provider.as_str(), records[1].endpoint_kind.as_str()), ("groq", "transcription"));
+    assert_eq!(
+        (
+            records[1].provider.as_str(),
+            records[1].endpoint_kind.as_str()
+        ),
+        ("groq", "transcription")
+    );
 }
 
 fn catalogue_reply() -> Value {
@@ -472,7 +539,10 @@ fn the_catalogue_marks_transcription_models_and_prices_them_per_audio_hour() {
     // A model billed by token has no hourly price to show.
     assert_eq!(by_id("google/gemini-3.5-transcribe").usd_per_hour, None);
     let chat = by_id("google/gemini-2.5-flash");
-    assert_eq!((chat.kind, chat.usd_per_hour), (openrouter::Kind::Chat, None));
+    assert_eq!(
+        (chat.kind, chat.usd_per_hour),
+        (openrouter::Kind::Chat, None)
+    );
     assert_eq!(openrouter::hourly_price(0.0, 0.0), None);
     assert_eq!(openrouter::transcription_cost(mai, 1800.0), Some(0.05));
     assert_eq!(openrouter::transcription_cost(chat, 60.0), None);
@@ -546,15 +616,26 @@ fn the_endpoint_of_a_transcription_model_is_its_own_not_chat() {
     let ids: Vec<_> = transcription_models().into_iter().map(|m| m.id).collect();
     assert_eq!(
         ids,
-        ["assemblyai/universal-3-6-pro", "google/gemini-3.5-transcribe", MAI]
+        [
+            "assemblyai/universal-3-6-pro",
+            "google/gemini-3.5-transcribe",
+            MAI
+        ]
     );
 }
 
 #[test]
 fn the_meeting_engine_is_the_local_model_unless_a_cloud_one_is_chosen() {
-    assert_eq!(route_meeting(None, true), None, "unset stays local, even with a Groq key");
+    assert_eq!(
+        route_meeting(None, true),
+        None,
+        "unset stays local, even with a Groq key"
+    );
     assert_eq!(route_meeting(Some(EngineChoice::Local), true), None);
-    assert_eq!(route_meeting(Some(EngineChoice::Auto), true), Some(Provider::Groq));
+    assert_eq!(
+        route_meeting(Some(EngineChoice::Auto), true),
+        Some(Provider::Groq)
+    );
     assert_eq!(route_meeting(Some(EngineChoice::Auto), false), None);
     assert_eq!(
         route_meeting(Some(EngineChoice::Openrouter), false),
@@ -566,7 +647,16 @@ fn the_meeting_engine_is_the_local_model_unless_a_cloud_one_is_chosen() {
         meeting_model_for(Provider::OpenRouter, Some("openai/whisper-large-v3")),
         "openai/whisper-large-v3"
     );
-    assert_eq!(meeting_model_for(Provider::OpenRouter, Some("whisper-1")), MAI);
-    assert_eq!(meeting_model_for(Provider::Groq, Some("whisper-large-v3")), "whisper-large-v3");
-    assert_eq!(meeting_model_for(Provider::Groq, None), "whisper-large-v3-turbo");
+    assert_eq!(
+        meeting_model_for(Provider::OpenRouter, Some("whisper-1")),
+        MAI
+    );
+    assert_eq!(
+        meeting_model_for(Provider::Groq, Some("whisper-large-v3")),
+        "whisper-large-v3"
+    );
+    assert_eq!(
+        meeting_model_for(Provider::Groq, None),
+        "whisper-large-v3-turbo"
+    );
 }

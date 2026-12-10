@@ -74,15 +74,24 @@ pub(super) fn disconnect(ui: &mut Ui, _: &mut Tx) {
     }
 }
 
-/// Applies a finished sign-in. Returns whether anything changed.
-pub(super) fn poll(ui: &mut Ui) -> bool {
-    // A meeting that fell back from the cloud to the local model says so.
-    let mut changed = false;
+/// A meeting that fell back from the cloud to the local model says so.
+#[cfg(target_os = "macos")]
+fn meeting_fallback_note(ui: &mut Ui) -> bool {
     if let Some(note) = crate::meeting::take_fallback_note() {
         ui.meetings.sidebar_note = Some(note);
-        changed = true;
+        return true;
     }
-    changed | poll_sign_in(ui)
+    false
+}
+
+#[cfg(not(target_os = "macos"))]
+fn meeting_fallback_note(_ui: &mut Ui) -> bool {
+    false
+}
+
+/// Applies a finished sign-in. Returns whether anything changed.
+pub(super) fn poll(ui: &mut Ui) -> bool {
+    meeting_fallback_note(ui) | poll_sign_in(ui)
 }
 
 fn poll_sign_in(ui: &mut Ui) -> bool {

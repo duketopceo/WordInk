@@ -238,9 +238,10 @@ pub fn import(config: &Path, settings_path: &Path, dry_run: bool) -> Result<Repo
         )
     })?;
     let (mut settings, _) = AppSettings::read_from(settings_path)?;
+    let baseline = settings.clone();
     let report = merge(&table, &mut settings);
     if !dry_run && report.changed() {
-        settings.write_to(settings_path)?;
+        baseline.update_at(&settings, settings_path, crate::policy::Policy::current())?;
     }
     Ok(report)
 }

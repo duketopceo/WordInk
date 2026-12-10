@@ -5,9 +5,9 @@ This directory is a copy of [Hex](https://github.com/anomalyco/hex) by Anomaly, 
 | | |
 |---|---|
 | Source | https://github.com/anomalyco/hex |
-| Tag | v3.4.0 |
-| Commit | `8766d096eb3c98a5b1a54cb966a6daa717bc839d` |
-| Imported | 2026-11-02 (v3.2.0); synced to v3.4.0 on 2026-11-23 |
+| Tag | v3.5.2 |
+| Commit | `7ae9c033e251cd197f07d8503b7cc647912ef13a` |
+| Imported | 2026-11-02 (v3.2.0); synced to v3.4.0 on 2026-11-23; synced to v3.5.2 on 2026-11-29 |
 
 ## Not copied
 
@@ -19,14 +19,20 @@ These Hex paths were left out because WordInk does not use them:
 - `flake.nix`, `flake.lock`, `nix/`
 - `.github/`, `.cloudflare/`, `.hivemind.toml` (Hex's CI and hosting; WordInk's CI lives in the repo root `.github/`)
 
-## Where WordInk differs from Hex after the v3.4.0 sync
+## Where WordInk differs from Hex after the v3.5.2 sync
 
 - Speech model picker: Hex's new compare and full-list views, with WordInk's Cloud group (Groq, OpenRouter, gateway) added to the full list.
 - First run: WordInk's short first run (Skip on the demo, Finish later) stays; Hex's Skip on the practice page and its `onboarding_skip` check are not adopted. Hex's "Continue without a model" is.
-- Terminal paste: WordInk's Auto / Always / Never (`terminal_paste`) stays in place of Hex's `paste_with_shift` bool, which only migrates.
+- Onboarding engine step: WordInk's engine-setup tour (`Flow::with_engine_setup`, Groq/OpenRouter cloud steps, `Deferred` "Set up dictation" row, `cloud_ready`/`engine_installed`) stays in place of Hex's simpler `Flow::new` tour; Hex's macOS 27.3 post-event Accessibility handling (`RelaunchState`) is merged into it.
+- History stats modules: upstream's new `history/usage.rs` (daily dictation-stats rollup) is renamed `history/daily_stats.rs` — WordInk's own `history/usage.rs` (provider/model usage rollup, `dictation_stats`, `EngineReport`) already owned the `usage` module name. All upstream `usage::` call sites point at `daily_stats::`.
+- `wordink history stats --json` keeps WordInk's `engines` array and adds Hex's `yearly` rollup field (built on `daily_stats`).
+- Terminal paste: WordInk's Auto / Always / Never (`terminal_paste`) plus per-app `terminal_paste_overrides` stays in place of Hex's `paste_with_shift` bool, which only migrates.
+- Updater: WordInk's GitHub-releases updater (`stable.json`/`dev.json` manifests, `Direct`/`DownloadOnly`/`Package` install methods) stays; Hex's release-service rewrite (`docs/plans/release-service.md`, `anoma.ly` manifest protocol) is not adopted.
 - Default dictation shortcut: WordInk's `dictation_default_for` stays; Hex's KDE Plasma case (#898) feeds its GNOME branch.
 - Policy locks (`policy.rs`, macOS managed preferences) read the `io.github.duketopceo.wordink` domain.
-- Version stays 1.0.0 (not Hex's 3.4.0); `ModelDefinition.license` and the licence badge stay (GigaAM v3: MIT).
+- Version stays 1.0.0 (not Hex's 3.5.2); `ModelDefinition.license` and the licence badge stay (GigaAM v3: MIT).
+- Interface strings: `i18n.rs` keeps a `WORDINK_TRANSLATIONS` table (WordInk branding, Linux/Windows paste notes, meeting reminders) chained ahead of Hex's tables, and the French, Portuguese, Russian, and Hungarian tables carry the matching WordInk entries. Turkish and the other post-v3.5.2 i18n modules on Hex's `dev` branch are not included.
+- `crates/capture` and `crates/capture-core` each carry an empty `[workspace]` table: Hex's repo root is the desktop package, but under `apps/desktop/` the outer WordInk workspace would otherwise claim them.
 
 ## Pulling a later Hex change
 

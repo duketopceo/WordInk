@@ -784,7 +784,7 @@ pub fn default_specs() -> Vec<EngineSpec> {
         let model = settings.transcription.model.as_str().to_owned();
         if let Ok(selection) = crate::control::model_selection(&settings, &model, None)
             && crate::transcription::models::is_installed(
-                crate::transcription::models::definition(selection.model),
+                &crate::transcription::models::definition(selection.model),
                 &selection.language,
             )
         {

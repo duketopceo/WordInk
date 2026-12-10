@@ -43,6 +43,7 @@ fn chat(content: &str) -> String {
 
 fn entry(text: &str) -> HistoryEntry {
     HistoryEntry {
+        cancelled: false,
         id: 0,
         timestamp_ms: 0,
         kind: HistoryKind::Dictation,

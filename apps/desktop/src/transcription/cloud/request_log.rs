@@ -249,10 +249,24 @@ mod tests {
     #[test]
     fn a_record_has_no_field_that_could_hold_a_secret_or_text() {
         let json = serde_json::to_value(record(1)).unwrap();
-        let names: Vec<&str> = json.as_object().unwrap().keys().map(String::as_str).collect();
-        for forbidden in ["key", "authorization", "audio", "text", "transcript", "body"] {
+        let names: Vec<&str> = json
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        for forbidden in [
+            "key",
+            "authorization",
+            "audio",
+            "text",
+            "transcript",
+            "body",
+        ] {
             assert!(
-                names.iter().all(|name| !name.contains(forbidden) || name.starts_with("audio_ms")),
+                names
+                    .iter()
+                    .all(|name| !name.contains(forbidden) || name.starts_with("audio_ms")),
                 "{forbidden} in {names:?}"
             );
         }

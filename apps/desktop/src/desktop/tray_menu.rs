@@ -31,7 +31,7 @@ pub(crate) fn model_menu_entries(
         .filter(|model| model.available())
         .filter_map(|model| {
             let selection = settings.transcription_for_model(model.id);
-            installed(model, &selection.language).then(|| ModelMenuEntry {
+            installed(&model, &selection.language).then(|| ModelMenuEntry {
                 model: model.id,
                 title: format!("{} · {}", model.name, language_name(&selection.language)),
                 selected: model.id == settings.transcription.model,
@@ -66,6 +66,8 @@ mod tray {
         /// Stop & transcribe the recording meeting.
         StopMeeting,
         CopyLastMeeting,
+        /// Labs › Copy dictation audio: the newest kept recording as a file.
+        CopyLastDictationAudio,
     }
 
     impl TrayCommand {
@@ -74,6 +76,7 @@ mod tray {
             Some(match id {
                 "show" => Self::Show,
                 "paste-last" => Self::PasteLast,
+                "copy-last-dictation-audio" => Self::CopyLastDictationAudio,
                 "update" => Self::Update,
                 "toggle" => Self::ToggleListening,
                 "quit" => Self::Quit,
@@ -90,6 +93,7 @@ mod tray {
     pub(crate) enum MeetingTray {
         Idle,
         Starting,
+        Stopping,
         Recording,
         Transcribing,
     }
@@ -103,6 +107,9 @@ mod tray {
         pub(crate) models: Vec<ModelMenuEntry>,
         /// `None` while Meetings is off.
         pub(crate) meetings: Option<MeetingTray>,
+        /// When Labs › Copy dictation audio is on: whether a kept recording
+        /// exists to copy (`Some(true)`), not (`Some(false)`), or hidden (`None`).
+        pub(crate) dictation_audio: Option<bool>,
     }
 
     impl TrayView {
@@ -118,6 +125,7 @@ mod tray {
                 update: update_label(update),
                 models,
                 meetings: None,
+                dictation_audio: None,
             }
         }
 
@@ -159,6 +167,15 @@ mod tray {
             menu.push(
                 TrayItem::action("paste-last", tr("Paste last dictation")).enabled(self.listening),
             );
+            if let Some(available) = self.dictation_audio {
+                menu.push(
+                    TrayItem::action(
+                        "copy-last-dictation-audio",
+                        tr("Copy last dictation audio"),
+                    )
+                    .enabled(available),
+                );
+            }
             if let Some(meetings) = self.meetings {
                 menu.push(TrayItem::Separator);
                 // The disabled states take ids of their own: some tray hosts
@@ -168,6 +185,9 @@ mod tray {
                     MeetingTray::Idle => TrayItem::action("meeting-record", tr("Record meeting")),
                     MeetingTray::Starting => {
                         TrayItem::action("meeting-starting", tr("Starting…")).enabled(false)
+                    }
+                    MeetingTray::Stopping => {
+                        TrayItem::action("meeting-stopping", tr("Stopping…")).enabled(false)
                     }
                     MeetingTray::Recording => {
                         TrayItem::action("meeting-stop", tr("Stop & transcribe"))
@@ -358,7 +378,11 @@ mod tests {
             meeting_id(MeetingTray::Idle),
             meeting_id(MeetingTray::Recording),
         ];
-        for disabled in [MeetingTray::Starting, MeetingTray::Transcribing] {
+        for disabled in [
+            MeetingTray::Starting,
+            MeetingTray::Stopping,
+            MeetingTray::Transcribing,
+        ] {
             assert!(!enabled.contains(&meeting_id(disabled)));
         }
         let stopped = TrayView::new(

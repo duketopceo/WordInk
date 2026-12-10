@@ -29,6 +29,34 @@ export interface LearnedVocabularyDiff {
 const PURE_FILLERS = ["um+", "uh+", "erm+", "ah+", "er", "hmm+"];
 const DISCOURSE_FILLERS = ["you know", "i guess", "sort of", "kind of", "like"];
 
+function phraseRegexSource(phrase: string): string {
+  return phrase
+    .trim()
+    .split(/\s+/)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("\\s+");
+}
+
+const DISCOURSE_FILLER_RES: ReadonlyArray<readonly [RegExp, string]> = DISCOURSE_FILLERS.flatMap(
+  (phrase) => {
+    const core = phraseRegexSource(phrase);
+    return [
+      [new RegExp(`(^|[.!?]\\s+)${core}\\s*,\\s*`, "gi"), "$1"],
+      [new RegExp(`,\\s*${core}\\s*,`, "gi"), ","],
+      [new RegExp(`,\\s*${core}(?=\\s*(?:[.!?]|$))`, "gi"), ""],
+    ] as const;
+  },
+);
+
+const FILLER_ALT = PURE_FILLERS.join("|");
+const PURE_FILLER_RES: ReadonlyArray<readonly [RegExp, string]> = [
+  [new RegExp(`(^|[.!?]\\s+)(?:${FILLER_ALT})(?:\\s*,)?\\s+`, "gi"), "$1"],
+  [new RegExp(`,\\s*(?:${FILLER_ALT})\\s*,`, "gi"), ""],
+  [new RegExp(`,\\s*(?:${FILLER_ALT})\\b\\s*`, "gi"), " "],
+  [new RegExp(`\\b(?:${FILLER_ALT})\\s*,\\s*`, "gi"), " "],
+  [new RegExp(`(?:^|\\s+)\\b(?:${FILLER_ALT})\\b(?=\\s|[.!?,;:]|$)`, "gi"), " "],
+] as const;
+
 /**
  * Remove spoken hesitations (`um`, `uh`, `erm`, `ah`) and comma/pause-flanked discourse fillers
  * (`like`, `you know`) while preserving real words and sentence capitalization.
@@ -44,29 +72,12 @@ export function stripFillers(text: string): string {
 
   let out = text;
 
-  // 1. Discourse fillers when flanked by commas/pauses or at the start/end with a comma.
-  for (const phrase of DISCOURSE_FILLERS) {
-    const escaped = phrase.replace(/\s+/g, "\\s+");
-    // Leading discourse filler followed by a comma: "You know, we should..." or "Like, it works"
-    out = out.replace(new RegExp(`(^|[.!?]\\s+)(?:${escaped})\\s*,\\s*`, "gi"), "$1");
-    // Comma-flanked mid-sentence discourse filler: ", like," or ", you know,"
-    out = out.replace(new RegExp(`,\\s*(?:${escaped})\\s*,`, "gi"), ",");
-    // Trailing comma + discourse filler before end or sentence punctuation
-    out = out.replace(new RegExp(`,\\s*(?:${escaped})(?=\\s*(?:[.!?]|$))`, "gi"), "");
+  for (const [re, replacement] of DISCOURSE_FILLER_RES) {
+    out = out.replace(re, replacement);
   }
-
-  // 2. Pure hesitation sounds anywhere as whole words, eating adjacent filler commas.
-  const fillerAlternation = PURE_FILLERS.join("|");
-  // At clause/sentence start with optional trailing comma: "Um, hello" -> "hello"
-  out = out.replace(new RegExp(`(^|[.!?]\\s+)(?:${fillerAlternation})(?:\\s*,)?\\s+`, "gi"), "$1");
-  // Flanked by commas: "we should, um, ship" -> "we should, ship" -> normalized below
-  out = out.replace(new RegExp(`,\\s*(?:${fillerAlternation})\\s*,`, "gi"), "");
-  // Preceded by comma: "we should, um ship"
-  out = out.replace(new RegExp(`,\\s*(?:${fillerAlternation})\\b\\s*`, "gi"), " ");
-  // Followed by comma: "we should um, ship"
-  out = out.replace(new RegExp(`\\b(?:${fillerAlternation})\\s*,\\s*`, "gi"), " ");
-  // Standalone hesitation token between words or at end
-  out = out.replace(new RegExp(`(?:^|\\s+)\\b(?:${fillerAlternation})\\b(?=\\s|[.!?,;:]|$)`, "gi"), " ");
+  for (const [re, replacement] of PURE_FILLER_RES) {
+    out = out.replace(re, replacement);
+  }
 
   out = normalizeInlineSpacing(out);
 
@@ -76,8 +87,7 @@ export function stripFillers(text: string): string {
   return out;
 }
 
-const CORRECTION_MARKER_RE =
-  /[,\s—-]*\b(no\s+wait|wait\s+no|actually\s+no|scratch\s+that)\b[,\s—-]*/i;
+const CORRECTION_MARKERS = ["no wait", "wait no", "actually no", "scratch that"] as const;
 
 const ANCHOR_WORDS = new Set([
   "at",
@@ -115,22 +125,60 @@ const CLAUSE_STARTERS = new Set(["i", "we", "you", "they", "he", "she", "it", "l
  * Resolve mid-sentence backtracking markers (`no wait`, `wait no`, `actually no`, `scratch that`)
  * so that dictated self-corrections collapse to the final intended phrase.
  */
+function isCorrectionBoundary(text: string, index: number): boolean {
+  const ch = text[index];
+  if (!ch) return true;
+  return !/\p{L}|\p{N}/u.test(ch);
+}
+
+function findCorrectionMarker(text: string): { start: number; end: number } | null {
+  const lower = text.toLowerCase();
+  let best: { start: number; end: number } | null = null;
+  for (const marker of CORRECTION_MARKERS) {
+    let search = 0;
+    while (search <= lower.length - marker.length) {
+      const idx = lower.indexOf(marker, search);
+      if (idx < 0) break;
+      if (
+        isCorrectionBoundary(lower, idx - 1) &&
+        isCorrectionBoundary(lower, idx + marker.length)
+      ) {
+        let start = idx;
+        let end = idx + marker.length;
+        while (start > 0 && /[,\s\u2014-]/.test(text[start - 1]!)) start -= 1;
+        while (end < text.length && /[,\s\u2014-]/.test(text[end]!)) end += 1;
+        if (!best || start < best.start) best = { start, end };
+      }
+      search = idx + 1;
+    }
+  }
+  return best;
+}
+
+function splitFirstSentence(afterRaw: string): readonly [string, string] {
+  for (let i = 0; i < afterRaw.length; i += 1) {
+    const ch = afterRaw[i]!;
+    if (ch === "." || ch === "!" || ch === "?") {
+      return [afterRaw.slice(0, i + 1).trim(), afterRaw.slice(i + 1).trim()];
+    }
+  }
+  return [afterRaw.trim(), ""];
+}
+
 export function resolveCourseCorrections(text: string): string {
   if (!text) return text;
   let current = text;
 
-  for (let guard = 0; guard < 8; guard++) {
-    const match = CORRECTION_MARKER_RE.exec(current);
-    if (!match || match.index === undefined) break;
+  for (let guard = 0; guard < 8; guard += 1) {
+    const marker = findCorrectionMarker(current);
+    if (!marker) break;
 
-    const beforeRaw = current.slice(0, match.index).trim();
-    const afterRaw = current.slice(match.index + match[0].length).trim();
+    const beforeRaw = current.slice(0, marker.start).trim();
+    const afterRaw = current.slice(marker.end).trim();
     if (!beforeRaw || !afterRaw) break;
 
-    // Split `afterRaw` into the immediate correction clause and any subsequent sentences.
-    const sentenceBoundary = /^([^.!?]+[.!?]?)(.*)$/s.exec(afterRaw);
-    const correctionPart = (sentenceBoundary?.[1] ?? afterRaw).trim();
-    const restAfter = (sentenceBoundary?.[2] ?? "").trim();
+    const [correctionPart, restAfter] = splitFirstSentence(afterRaw);
+    if (!correctionPart) break;
 
     const merged = mergeCorrection(beforeRaw, correctionPart);
     current = restAfter ? `${merged} ${restAfter}` : merged;
@@ -283,33 +331,62 @@ function buildListFromMatches(
  * Case-insensitive phrase trigger replacement (e.g. `{"my calendly": "https://example.com/alex"}`
  * expands `"send my calendly"` -> `"send https://example.com/alex"`).
  */
+function isUnicodeLetterOrNumber(ch: string): boolean {
+  return /\p{L}|\p{N}/u.test(ch);
+}
+
+/** Case-insensitive trigger match; `\s+` in triggers matches any run of whitespace in `text`. */
+function matchSnippetTrigger(text: string, start: number, trigger: string): number | null {
+  let ti = 0;
+  let pos = start;
+  const normTrigger = trigger.trim().replace(/\s+/g, " ");
+  while (ti < normTrigger.length) {
+    if (normTrigger[ti] === " ") {
+      if (pos >= text.length || !/\s/.test(text[pos]!)) return null;
+      while (pos < text.length && /\s/.test(text[pos]!)) pos += 1;
+      ti += 1;
+      while (ti < normTrigger.length && normTrigger[ti] === " ") ti += 1;
+      continue;
+    }
+    if (pos >= text.length) return null;
+    if (text[pos]!.toLocaleLowerCase() !== normTrigger[ti]!.toLocaleLowerCase()) return null;
+    pos += 1;
+    ti += 1;
+  }
+  return pos;
+}
+
 export function expandSnippets(text: string, snippets: Readonly<Record<string, string>>): string {
   if (!text) return text;
   const entries = Object.entries(snippets)
-    .map(([trigger, expansion]) => [trigger.trim(), expansion] as const)
+    .map(([trigger, expansion]) => [trigger.trim().replace(/\s+/g, " "), expansion] as const)
     .filter(([trigger]) => trigger.length > 0)
     .sort((a, b) => b[0].length - a[0].length);
 
   if (entries.length === 0) return text;
 
-  const lookup = new Map<string, string>();
-  const patterns: string[] = [];
-  for (const [trigger, expansion] of entries) {
-    const normalizedKey = trigger.toLowerCase().replace(/\s+/g, " ");
-    lookup.set(normalizedKey, expansion);
-    patterns.push(
-      trigger
-        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-        .replace(/\s+/g, "\\s+"),
-    );
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const before = i === 0 || !isUnicodeLetterOrNumber(text[i - 1]!);
+    let matched: string | undefined;
+    if (before) {
+      for (const [trigger, expansion] of entries) {
+        const end = matchSnippetTrigger(text, i, trigger);
+        if (end === null) continue;
+        if (end < text.length && isUnicodeLetterOrNumber(text[end]!)) continue;
+        out += expansion;
+        i = end;
+        matched = expansion;
+        break;
+      }
+    }
+    if (matched === undefined) {
+      out += text[i]!;
+      i += 1;
+    }
   }
-
-  const re = new RegExp(`(^|[^\\p{L}\\p{N}])(${patterns.join("|")})(?=[^\\p{L}\\p{N}]|$)`, "giu");
-  return text.replace(re, (full, prefix: string, matched: string) => {
-    const key = matched.toLowerCase().replace(/\s+/g, " ");
-    const expansion = lookup.get(key);
-    return expansion !== undefined ? `${prefix}${expansion}` : full;
-  });
+  return out;
 }
 
 const CODE_STOP_WORDS = new Set([
@@ -364,10 +441,10 @@ function applyCasualTone(text: string): string {
   if (!cleaned) return cleaned;
 
   // Check if single sentence (no sentence-ending punctuation followed by another word)
-  const isSingleSentence = !/[.!?]\s+\S/.test(cleaned) && !cleaned.includes("\n");
+  const isSingleSentence = !hasSentenceBreak(cleaned) && !cleaned.includes("\n");
   let out = cleaned.toLowerCase();
   if (isSingleSentence) {
-    out = out.replace(/\.+$/, "");
+    while (out.endsWith(".")) out = out.slice(0, -1);
   }
   return out;
 }
@@ -389,6 +466,90 @@ function applyWorkTone(text: string): string {
   return ensureSentencePunctuation(capitalizeSentences(cleaned));
 }
 
+function hasSentenceBreak(text: string): boolean {
+  for (let i = 0; i < text.length - 1; i += 1) {
+    const ch = text[i]!;
+    if ((ch === "." || ch === "!" || ch === "?") && /\S/.test(text[i + 1]!)) return true;
+  }
+  return false;
+}
+
+const EMAIL_GREETINGS = ["good morning", "good afternoon", "good evening", "hello", "dear", "hey", "hi"] as const;
+function isEmailName(text: string): boolean {
+  const parts = text.split(/\s+/).filter(Boolean);
+  if (parts.length === 0 || parts.length > 3) return false;
+  return parts.every((part) => /^[a-z][a-z'-]*$/i.test(part));
+}
+
+const EMAIL_SIGN_OFFS = [
+  "best regards",
+  "kind regards",
+  "warm regards",
+  "many thanks",
+  "thank you",
+  "thanks",
+  "regards",
+  "sincerely",
+  "cheers",
+  "best",
+] as const;
+
+function startsWithPhrase(text: string, phrase: string): boolean {
+  return text.toLowerCase().startsWith(phrase);
+}
+
+function stripLeadingGreeting(working: string): { greetingLine?: string; body: string } {
+  for (const phrase of EMAIL_GREETINGS) {
+    if (!startsWithPhrase(working, phrase)) continue;
+    let rest = working.slice(phrase.length).trimStart();
+    let recipient = "";
+    const parts = rest.split(/\s+/);
+    if (parts[0] && /^[a-z][a-z'-]*$/i.test(parts[0]!)) {
+      recipient = ` ${capitalizeWords(parts[0]!)}`;
+      rest = rest.slice(parts[0]!.length).trimStart();
+    }
+    rest = rest.replace(/^[,:-]\s*/, "").trimStart();
+    if (rest.length === 0) return { body: working };
+    return {
+      greetingLine: `${capitalizeWords(phrase)}${recipient},`,
+      body: rest,
+    };
+  }
+  return { body: working };
+}
+
+function stripTrailingSignOff(working: string): { signOffBlock?: string; body: string } {
+  const lower = working.toLowerCase();
+  for (const phrase of EMAIL_SIGN_OFFS) {
+    const idx = lower.lastIndexOf(phrase);
+    if (idx < 0) continue;
+    const tail = working.slice(idx);
+    const prefix = working.slice(0, idx);
+    const prefixOk =
+      idx === 0 ||
+      ((prefix.endsWith(",") || prefix.endsWith(".") || prefix.endsWith("!") || prefix.endsWith("?")) &&
+        (prefix.length === 1 || /\s$/.test(prefix))) ||
+      /\s$/.test(working[idx - 1]!);
+    if (!prefixOk) continue;
+    const bodyCandidate = working.slice(0, idx).trim();
+    if (bodyCandidate.length === 0) continue;
+    let sender: string | undefined;
+    let after = tail.slice(phrase.length).trim();
+    while (after.startsWith(",") || after.startsWith(":") || after.startsWith("-")) {
+      after = after.slice(1).trimStart();
+    }
+    while (after.endsWith(".") || after.endsWith("!")) {
+      after = after.slice(0, -1).trimEnd();
+    }
+    if (after && isEmailName(after)) sender = capitalizeWords(after);
+    const signOffBlock = sender
+      ? `${capitalizeFirstLetter(phrase)},\n${sender}`
+      : `${capitalizeFirstLetter(phrase)},`;
+    return { signOffBlock, body: bodyCandidate };
+  }
+  return { body: working };
+}
+
 function applyEmailTone(text: string): string {
   let working = normalizeInlineSpacing(text);
   if (!working) return working;
@@ -396,30 +557,13 @@ function applyEmailTone(text: string): string {
   let greetingLine: string | undefined;
   let signOffBlock: string | undefined;
 
-  // Match leading greeting: "hi sarah", "hey team", "hello john,"
-  const greetingRe =
-    /^(hi|hey|hello|dear|good\s+morning|good\s+afternoon|good\s+evening)(?:\s+(there|team|everyone|all|[a-z][a-z'-]*))?(?:\s*[,:-]\s*|\s+)(?=[a-z])/i;
-  const gMatch = greetingRe.exec(working);
-  if (gMatch) {
-    const salutation = capitalizeWords(gMatch[1]!);
-    const recipient = gMatch[2] ? ` ${capitalizeWords(gMatch[2])}` : "";
-    greetingLine = `${salutation}${recipient},`;
-    working = working.slice(gMatch[0].length).trim();
-  }
+  const greeting = stripLeadingGreeting(working);
+  greetingLine = greeting.greetingLine;
+  working = greeting.body;
 
-  // Match trailing sign-off: "best alex", "thanks, alex", "best regards", "cheers"
-  const signOffRe =
-    /(?:^|[.!?,]\s+|\s+)(best\s+regards|kind\s+regards|warm\s+regards|many\s+thanks|thank\s+you|thanks|regards|sincerely|cheers|best)(?:\s*[,:-]?\s+([a-z][a-z'-]*(?:\s+[a-z][a-z'-]*)?))?[.!]?$/i;
-  const sMatch = signOffRe.exec(working);
-  if (sMatch && sMatch.index !== undefined && sMatch.index > 0) {
-    const bodyCandidate = working.slice(0, sMatch.index).trim();
-    if (bodyCandidate.length > 0) {
-      const phrase = capitalizeFirstLetter(sMatch[1]!.toLowerCase());
-      const sender = sMatch[2] ? capitalizeWords(sMatch[2]) : undefined;
-      signOffBlock = sender ? `${phrase},\n${sender}` : `${phrase},`;
-      working = bodyCandidate;
-    }
-  }
+  const signOff = stripTrailingSignOff(working);
+  signOffBlock = signOff.signOffBlock;
+  working = signOff.body;
 
   const formattedBody = working ? ensureSentencePunctuation(capitalizeSentences(working)) : "";
   const parts: string[] = [];
@@ -519,7 +663,33 @@ export function applyFlowCleanup(text: string, options: FlowOptions = {}): strin
 
 /** Neutralize a closing delimiter tag inside untrusted prompt content so it cannot end its block early. */
 function escapeTagContent(value: string, tag: string): string {
-  return value.replace(new RegExp(`</\\s*${tag}\\s*>`, "gi"), `<\\/${tag}>`);
+  const tagLower = tag.toLowerCase();
+  let out = value;
+  let prev = "";
+  while (out !== prev) {
+    prev = out;
+    let rebuilt = "";
+    let i = 0;
+    while (i < out.length) {
+      if (out[i] === "<" && out.slice(i, i + 2).toLowerCase() === "</") {
+        let j = i + 2;
+        while (j < out.length && /\s/.test(out[j]!)) j += 1;
+        const nameStart = j;
+        while (j < out.length && !/\s/.test(out[j]!) && out[j] !== ">") j += 1;
+        const name = out.slice(nameStart, j).toLowerCase();
+        while (j < out.length && out[j] !== ">") j += 1;
+        if (j < out.length && name === tagLower) {
+          rebuilt += `<\\/${tag}>`;
+          i = j + 1;
+          continue;
+        }
+      }
+      rebuilt += out[i]!;
+      i += 1;
+    }
+    out = rebuilt;
+  }
+  return out;
 }
 
 /**
@@ -695,8 +865,14 @@ function tokenizeWords(input: string): string[] {
     .filter((t) => t.length > 0);
 }
 
+const TOKEN_PUNCT = new Set(".,!?;:()\"'[]{}".split(""));
+
 function cleanToken(token: string): string {
-  return token.replace(/^[.,!?;:()"'[\]{}]+|[.,!?;:()"'[\]{}]+$/g, "");
+  let start = 0;
+  let end = token.length;
+  while (start < end && TOKEN_PUNCT.has(token[start]!)) start += 1;
+  while (end > start && TOKEN_PUNCT.has(token[end - 1]!)) end -= 1;
+  return token.slice(start, end);
 }
 
 function computeLcsIndices(a: readonly string[], b: readonly string[]): { d: number; e: number }[] {
@@ -744,13 +920,35 @@ function isLearnableTerm(to: string, from: string): boolean {
 }
 
 function normalizeInlineSpacing(text: string): string {
-  return text
-    .replace(/[ \t]+/g, " ")
-    .replace(/\s+([,.;:!?])/g, "$1")
-    .replace(/([,;:!?])\s*,+/g, "$1")
-    .replace(/^[,;:\s]+/, "")
-    .replace(/\s+$/, "")
-    .trim();
+  let out = "";
+  let pendingSpace = false;
+  for (const ch of text) {
+    if (ch === " " || ch === "\t") {
+      pendingSpace = out.length > 0;
+      continue;
+    }
+    if (pendingSpace) {
+      out += " ";
+      pendingSpace = false;
+    }
+    out += ch;
+  }
+  let trimmed = out.trim();
+  while (/^[,;:]/.test(trimmed)) trimmed = trimmed.slice(1).trimStart();
+  let result = "";
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed[i]!;
+    if (/[,.;:!?]/.test(ch)) {
+      result += ch;
+      while (trimmed[i + 1] === ",") i += 1;
+      continue;
+    }
+    if ((ch === " " || ch === "\t") && i + 1 < trimmed.length && /[,.;:!?]/.test(trimmed[i + 1]!)) {
+      continue;
+    }
+    result += ch;
+  }
+  return result.trim();
 }
 
 function capitalizeFirstLetter(text: string): string {

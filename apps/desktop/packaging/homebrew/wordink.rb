@@ -14,6 +14,7 @@ cask "wordink" do
   depends_on macos: :sequoia
 
   app "WordInk.app"
+  binary "#{appdir}/WordInk.app/Contents/MacOS/wordink"
 
   uninstall quit: "io.github.duketopceo.wordink"
 

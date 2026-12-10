@@ -122,8 +122,15 @@ pub fn file_description(path: &Path) -> Option<String> {
             &mut len,
         )
     };
-    let (lang, page) = if found.as_bool() && len >= 4 && !translation.is_null() {
-        unsafe { (*translation, *translation.add(1)) }
+    let (lang, page) = if found.as_bool() && !translation.is_null() && len >= 4 && len % 2 == 0 {
+        let words = (len / 2) as usize;
+        if words >= 2 {
+            // SAFETY: `len` is the translation table size in bytes; `words` UTF-16 entries are valid.
+            let table = unsafe { std::slice::from_raw_parts(translation, words) };
+            (table[0], table[1])
+        } else {
+            (0x0409, 0x04B0)
+        }
     } else {
         (0x0409, 0x04B0)
     };
@@ -140,10 +147,12 @@ pub fn file_description(path: &Path) -> Option<String> {
             &mut chars,
         )
     };
-    if !found.as_bool() || value.is_null() || chars == 0 {
+    if !found.as_bool() || value.is_null() || chars == 0 || chars % 2 != 0 {
         return None;
     }
-    let slice = unsafe { std::slice::from_raw_parts(value, chars as usize) };
+    let wchar_len = (chars / 2) as usize;
+    // SAFETY: `chars` is the string size in bytes; `wchar_len` is a valid UTF-16 length.
+    let slice = unsafe { std::slice::from_raw_parts(value, wchar_len) };
     let end = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
     let text = String::from_utf16_lossy(&slice[..end]).trim().to_owned();
     (!text.is_empty()).then_some(text)
