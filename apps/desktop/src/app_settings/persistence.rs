@@ -33,16 +33,8 @@ pub(super) fn reset_revision_tracking_for_tests() {
 }
 
 #[cfg(test)]
-pub(super) fn settings_test_guard() -> (
-    std::sync::MutexGuard<'static, u64>,
-    std::sync::MutexGuard<'static, ()>,
-) {
-    (
-        WRITER.lock().unwrap_or_else(|error| error.into_inner()),
-        REFRESH_SERIAL
-            .lock()
-            .unwrap_or_else(|error| error.into_inner()),
-    )
+pub(super) fn set_committed_revision_for_tests(revision: u64) {
+    COMMITTED_REVISION.store(revision, Ordering::Release);
 }
 
 /// Load provenance travels with a snapshot, but isn't a preference and never

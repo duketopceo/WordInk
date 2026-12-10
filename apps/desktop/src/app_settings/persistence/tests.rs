@@ -220,7 +220,6 @@ fn the_embedded_service_reads_the_saved_vocabulary() {
 #[test]
 fn a_revert_before_the_host_reloads_still_publishes_a_new_revision() {
     let _restore = RestoredRuntime;
-    let _guard = super::settings_test_guard();
     super::reset_revision_tracking_for_tests();
     let file = SettingsFile::new(b"{}");
     let host = AppSettings::load_from(&file.path).unwrap();
@@ -233,6 +232,7 @@ fn a_revert_before_the_host_reloads_still_publishes_a_new_revision() {
     host.write_managed_to(&file.path, Policy::default())
         .unwrap();
     let reverted = host.refreshed().unwrap().expect("notify the window");
+    super::set_committed_revision_for_tests(reverted.source.revision);
     assert_eq!(reverted, host);
     assert!(reverted.source.revision > window.source.revision);
     assert!(!crate::app_settings::microphone_policy().release_while_idle);
