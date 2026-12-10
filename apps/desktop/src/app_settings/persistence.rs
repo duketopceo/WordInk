@@ -367,7 +367,7 @@ impl AppSettings {
             settings.apply_runtime();
             Ok(Some(settings))
         } else {
-            Ok(None);
+            Ok(None)
         }
     }
 
