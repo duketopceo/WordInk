@@ -32,11 +32,6 @@ pub(super) fn reset_revision_tracking_for_tests() {
     *WRITER.lock().unwrap_or_else(|error| error.into_inner()) = 0;
 }
 
-#[cfg(test)]
-pub(super) fn set_committed_revision_for_tests(revision: u64) {
-    COMMITTED_REVISION.store(revision, Ordering::Release);
-}
-
 /// Load provenance travels with a snapshot, but isn't a preference and never
 /// participates in settings equality or serialization.
 #[derive(Clone, Debug, Default)]
@@ -344,15 +339,25 @@ impl AppSettings {
         let Some(path) = self.source.path.as_deref() else {
             return Ok(None);
         };
-        let (settings, issue) = Self::load_checked_from(path)?;
-        let committed = COMMITTED_REVISION.load(Ordering::Acquire);
-        if issue.is_none()
-            && settings == *self
-            && self.source.revision >= committed
-            && settings.source.revision <= committed
-        {
+        let policy = Policy::current();
+        let (on_disk, _, issue) = Self::read_managed_checked_from(path, policy)?;
+        if issue.is_some() {
             return Ok(None);
         }
+        let committed = COMMITTED_REVISION.load(Ordering::Acquire);
+        if on_disk == *self {
+            if self.source.revision >= committed {
+                return Ok(None);
+            }
+            let (settings, issue) = Self::load_checked_from(path)?;
+            if issue.is_none() && settings == *self {
+                COMMITTED_REVISION.store(settings.source.revision, Ordering::Release);
+                settings.apply_runtime();
+                return Ok(Some(settings));
+            }
+            return Ok(None);
+        }
+        let (settings, issue) = Self::load_checked_from(path)?;
         if issue.is_none()
             && (!self.source.writable || settings != *self || self.source.revision < committed)
         {
@@ -362,7 +367,7 @@ impl AppSettings {
             settings.apply_runtime();
             Ok(Some(settings))
         } else {
-            Ok(None)
+            Ok(None);
         }
     }
 
