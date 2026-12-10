@@ -154,6 +154,27 @@ the `wordink-package-*` prefix so they read as optional package-manager paths
 and sit with the other `wordink-*` updater assets. Canonical names live in
 `apps/desktop/packaging/linux/release-asset-names.sh`.
 
+For people, only some of these assets are downloads. The human-facing set is
+the four `WordInk-for-*` installers, the four `wordink-package-*` debs/rpms,
+and the three `install.*` one-line installers — the Download table, package
+list, and one-line commands in the release notes link exactly these.
+Everything else is machine-facing: versioned `wordink-<version>-*`
+executables, `.sig` files, `.zip`s and `.tar.gz`s are what the in-app
+updater and the one-line installers fetch (the Windows updater also fetches
+`WordInk-for-Windows-Setup.exe` itself for in-place updates, so that one
+installer is dual-purpose);
+`stable.json`, `dev.json`, `SHA256SUMS` and `SHA256SUMS.sig` are the update
+manifest and integrity chain; the SBOM is for auditors; and the four legacy
+`WORDINK_LEGACY_*` aliases exist only so 1.0.0–1.0.2 clients can still
+download. GitHub Releases has no asset folders, so this naming split plus the
+Download table is the separation users get — keep it that way and do not add
+assets that are neither a human download nor a named machine payload.
+
+Known coverage gaps: there is no Windows ARM64 or macOS Intel (x86_64) build —
+the matrix ships Windows x64, macOS Apple Silicon, and Linux x86_64/ARM64
+only. A user on one of those platforms has no installer; treat a new platform
+leg as its own piece of work, not a rename.
+
 The installers and packages have no version in their names, so
 `https://github.com/duketopceo/WordInk/releases/latest/download/<name>` (the
 README's Download links) always fetches the newest one. GitHub resolves
