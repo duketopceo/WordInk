@@ -1,5 +1,12 @@
 # @wordink/web
 
+## 0.1.3
+
+### Patch Changes
+
+- Updated dependencies [8f3c6ca]
+  - @wordink/core@0.1.2
+
 ## 0.1.2
 
 ### Patch Changes

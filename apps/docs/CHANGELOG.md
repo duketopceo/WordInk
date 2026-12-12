@@ -1,5 +1,14 @@
 # @wordink/docs
 
+## 0.0.4
+
+### Patch Changes
+
+- Updated dependencies [8f3c6ca]
+  - @wordink/core@0.1.2
+  - @wordink/local@1.0.1
+  - @wordink/web@0.1.3
+
 ## 0.0.3
 
 ### Patch Changes

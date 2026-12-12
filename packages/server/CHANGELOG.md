@@ -1,5 +1,11 @@
 # @wordink/server
 
+## 0.2.3
+
+### Patch Changes
+
+- 8f3c6ca: Harden relay endpoint trimming and Flow cleanup patterns for CodeQL (ReDoS and prompt-tag escaping).
+
 ## 0.2.2
 
 ### Patch Changes
