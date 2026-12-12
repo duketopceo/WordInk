@@ -8,6 +8,15 @@ when the section is missing. See [`docs/releasing.md`](../../docs/releasing.md).
 
 ## Unreleased
 
+## 1.0.4
+
+- **Desktop sync to Hex v3.5.2.** Incorporates upstream Hex v3.5.2 changes,
+  including the What's New pane, voice filter, updated sound sets, Windows
+  dictation/input watchdog and capsule refinements, and streaming transcription
+  updates.
+- **Security & stability.** Includes CodeQL security hardening and updated
+  updater presentation.
+
 ## 1.0.3
 
 - **Terminal dictation.** Detect the focused terminal on supported Linux
